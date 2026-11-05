@@ -1,0 +1,197 @@
+package com.beatly.app.feature.search.presentation
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.beatly.app.core.data.download.DownloadManager
+import com.beatly.app.core.data.download.TrackDownloadUi
+import com.beatly.app.core.domain.model.Album
+import com.beatly.app.core.domain.model.Artist
+import com.beatly.app.core.domain.model.CatalogPlaylist
+import com.beatly.app.core.domain.model.DownloadType
+import com.beatly.app.core.domain.model.Playlist
+import com.beatly.app.core.domain.model.Track
+import com.beatly.app.core.domain.model.TrackSource
+import com.beatly.app.core.domain.repository.CatalogRepository
+import com.beatly.app.core.domain.repository.LikeRepository
+import com.beatly.app.core.domain.repository.MusicRepository
+import com.beatly.app.core.domain.repository.PlaylistRepository
+import com.beatly.app.core.player.PlayerConnection
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
+
+class SearchViewModel(
+    private val musicRepository: MusicRepository,
+    private val catalogRepository: CatalogRepository,
+    private val playerConnection: PlayerConnection,
+    private val downloadManager: DownloadManager,
+    private val likeRepository: LikeRepository,
+    private val playlistRepository: PlaylistRepository,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(SearchUiState())
+    val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+
+    val downloads: StateFlow<Map<String, TrackDownloadUi>> = downloadManager.states
+
+    val likedIds: StateFlow<Set<String>> = likeRepository.observeLikedIds()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+
+    val playlists: StateFlow<List<Playlist>> = playlistRepository.observePlaylists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    private var searchJob: Job? = null
+
+    fun onQueryChange(query: String) {
+        _uiState.update { it.copy(query = query) }
+        searchJob?.cancel()
+
+        if (query.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isLoadingMore = false,
+                    tracks = emptyList(),
+                    artists = emptyList(),
+                    albums = emptyList(),
+                    playlists = emptyList(),
+                    error = null,
+                    page = 1,
+                    endReached = false,
+                )
+            }
+            return
+        }
+
+        searchJob = viewModelScope.launch {
+            delay(DEBOUNCE_MS)
+            runSearch(query, page = 1, reset = true)
+        }
+    }
+
+    fun retry() {
+        val query = _uiState.value.query
+        if (query.isBlank()) return
+        viewModelScope.launch { runSearch(query, page = 1, reset = true) }
+    }
+
+    fun loadMore() {
+        val state = _uiState.value
+        if (state.query.isBlank() || state.isLoading || state.isLoadingMore || state.endReached) return
+        viewModelScope.launch { runSearch(state.query, page = state.page + 1, reset = false) }
+    }
+
+    fun play(track: Track) {
+        // Resolution happens inside PlayerConnection so playback starts on the very first tap.
+        val queue = _uiState.value.tracks.ifEmpty { listOf(track) }
+        val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        playerConnection.setQueue(queue, index)
+    }
+
+    fun toggleSource(source: TrackSource) {
+        _uiState.update { state ->
+            val current = state.selectedSources
+            state.copy(
+                selectedSources = if (source in current) current - source else current + source,
+            )
+        }
+    }
+
+    fun download(track: Track, type: DownloadType) = downloadManager.download(track, type)
+
+    fun cancelDownload(trackId: String) = downloadManager.cancel(trackId)
+
+    fun removeDownload(trackId: String) = downloadManager.remove(trackId)
+
+    fun toggleLike(track: Track) {
+        viewModelScope.launch { likeRepository.toggleLike(track) }
+    }
+
+    fun addToPlaylist(playlistId: Long, track: Track) {
+        viewModelScope.launch { playlistRepository.addTrack(playlistId, track) }
+    }
+
+    fun createPlaylistAndAdd(name: String, track: Track) {
+        viewModelScope.launch {
+            val playlistId = playlistRepository.createPlaylist(name)
+            playlistRepository.addTrack(playlistId, track)
+        }
+    }
+
+    private suspend fun runSearch(query: String, page: Int, reset: Boolean) {
+        if (reset) {
+            _uiState.update { it.copy(isLoading = true, error = null, endReached = false) }
+        } else {
+            _uiState.update { it.copy(isLoadingMore = true) }
+        }
+
+        runCatching {
+            supervisorScope {
+                val tracksDeferred = async { musicRepository.search(query, page) }
+                val catalogDeferred = if (reset) {
+                    async {
+                        CatalogBundle(
+                            artists = runCatching { catalogRepository.searchArtists(query, 1) }
+                                .getOrDefault(emptyList()),
+                            albums = runCatching { catalogRepository.searchAlbums(query, 1) }
+                                .getOrDefault(emptyList()),
+                            playlists = runCatching { catalogRepository.searchPlaylists(query, 1) }
+                                .getOrDefault(emptyList()),
+                        )
+                    }
+                } else {
+                    null
+                }
+                tracksDeferred.await() to catalogDeferred?.await()
+            }
+        }
+            .onSuccess { (results, catalog) ->
+                _uiState.update { state ->
+                    val merged = if (reset) {
+                        results
+                    } else {
+                        (state.tracks + results).distinctBy { it.id }
+                    }
+                    state.copy(
+                        isLoading = false,
+                        isLoadingMore = false,
+                        tracks = merged,
+                        artists = catalog?.artists ?: state.artists,
+                        albums = catalog?.albums ?: state.albums,
+                        playlists = catalog?.playlists ?: state.playlists,
+                        error = null,
+                        page = page,
+                        endReached = results.isEmpty(),
+                    )
+                }
+            }
+            .onFailure { error ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isLoadingMore = false,
+                        error = error.message ?: "No se pudo buscar. Revisa tu conexión.",
+                    )
+                }
+            }
+    }
+
+    private data class CatalogBundle(
+        val artists: List<Artist>,
+        val albums: List<Album>,
+        val playlists: List<CatalogPlaylist>,
+    )
+
+    private companion object {
+        const val DEBOUNCE_MS = 400L
+        const val STOP_TIMEOUT_MS = 5_000L
+    }
+}

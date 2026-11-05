@@ -1,0 +1,201 @@
+package com.beatly.app.core.di
+import org.koin.android.ext.koin.androidContext
+
+import com.beatly.app.BuildConfig
+import com.beatly.app.core.common.NetworkConstants
+import com.beatly.app.core.data.preferences.UserPreferences
+import com.beatly.app.core.data.remote.api.ArchiveApi
+import com.beatly.app.core.data.remote.api.AudiusApi
+import com.beatly.app.core.data.remote.api.CcMixterApi
+import com.beatly.app.core.data.remote.api.DeezerApi
+import com.beatly.app.core.data.remote.api.InvidiousApi
+import com.beatly.app.core.data.remote.api.JamendoApi
+import com.beatly.app.core.data.remote.api.PipedApi
+import com.beatly.app.core.data.remote.api.PixabayApi
+import com.beatly.app.core.data.remote.api.UppbeatApi
+import com.beatly.app.core.data.repository.DeezerCatalogRepositoryImpl
+import com.beatly.app.core.data.repository.MusicRepositoryImpl
+import com.beatly.app.core.data.source.ArchiveSource
+import com.beatly.app.core.data.source.AudiusSource
+import com.beatly.app.core.data.source.BandcampSource
+import com.beatly.app.core.data.source.CcMixterSource
+import com.beatly.app.core.data.source.DeezerSource
+import com.beatly.app.core.data.source.InvidiousSource
+import com.beatly.app.core.data.source.JamendoSource
+import com.beatly.app.core.data.source.NewPipeSource
+import com.beatly.app.core.data.source.PipedSource
+import com.beatly.app.core.data.source.PixabaySource
+import com.beatly.app.core.data.source.UppbeatSource
+import com.beatly.app.core.domain.repository.MusicRepository
+import com.beatly.app.core.domain.repository.CatalogRepository
+import com.beatly.app.core.domain.source.SearchSource
+import com.jakewharton.retrofit2.converter.kotlinx.serialization.asConverterFactory
+import kotlinx.serialization.json.Json
+import okhttp3.Cache
+import okhttp3.MediaType.Companion.toMediaType
+import java.io.File
+import okhttp3.ConnectionPool
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import org.koin.core.qualifier.named
+import org.koin.dsl.module
+import retrofit2.Retrofit
+import java.util.concurrent.TimeUnit
+
+private const val PIXABAY_BASE_URL = "https://pixabay.com/"
+private const val JSON_MEDIA_TYPE = "application/json"
+private const val NETWORK_TIMEOUT_SECONDS = 5L
+private const val CALL_TIMEOUT_SECONDS = 8L
+
+val networkModule = module {
+
+    single {
+        Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+            coerceInputValues = true
+            explicitNulls = false
+        }
+    }
+
+    single {
+        OkHttpClient.Builder()
+            .cache(Cache(File(androidContext().cacheDir, "http_cache"), 50L * 1024 * 1024))
+            .connectTimeout(NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .readTimeout(NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .writeTimeout(NETWORK_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(4, 5, java.util.concurrent.TimeUnit.MINUTES))
+            .followRedirects(true)
+            .addInterceptor(
+                HttpLoggingInterceptor().apply {
+                    level = if (BuildConfig.DEBUG) {
+                        HttpLoggingInterceptor.Level.BASIC
+                    } else {
+                        HttpLoggingInterceptor.Level.NONE
+                    }
+                },
+            )
+            .build()
+    }
+
+    single(named("pixabayApi")) {
+        retrofit(PIXABAY_BASE_URL, get(), get()).create(PixabayApi::class.java)
+    }
+
+    single(named("uppbeatApi")) {
+        val baseUrl = BuildConfig.UPPBEAT_BASE_URL.ifBlank { "https://uppbeat.io/" }
+        retrofit(baseUrl, get(), get()).create(UppbeatApi::class.java)
+    }
+
+    single(named("jamendoApi")) {
+        retrofit(NetworkConstants.JAMENDO_BASE_URL, get(), get()).create(JamendoApi::class.java)
+    }
+
+    single(named("ccmixterApi")) {
+        retrofit(NetworkConstants.CCMIXTER_BASE_URL, get(), get()).create(CcMixterApi::class.java)
+    }
+
+    single(named("invidiousApi")) {
+        retrofit("${NetworkConstants.INVIDIOUS_DEFAULT_INSTANCE}/", get(), get())
+            .create(InvidiousApi::class.java)
+    }
+
+    single(named("audiusApi")) {
+        retrofit(NetworkConstants.AUDIUS_BASE_URL, get(), get()).create(AudiusApi::class.java)
+    }
+
+    single(named("pipedApi")) {
+        retrofit(NetworkConstants.PIPED_BASE_URL, get(), get()).create(PipedApi::class.java)
+    }
+
+    single(named("deezerApi")) {
+        retrofit(NetworkConstants.DEEZER_BASE_URL, get(), get()).create(DeezerApi::class.java)
+    }
+
+    single<CatalogRepository> {
+        DeezerCatalogRepositoryImpl(get(named("deezerApi")))
+    }
+
+    single(named("archiveApi")) {
+        retrofit(NetworkConstants.ARCHIVE_BASE_URL, get(), get()).create(ArchiveApi::class.java)
+    }
+
+    single<SearchSource>(named("pixabaySource")) { PixabaySource(get(named("pixabayApi"))) }
+    single<SearchSource>(named("uppbeatSource")) { UppbeatSource(get(named("uppbeatApi"))) }
+    single<SearchSource>(named("ccmixterSource")) { CcMixterSource(get(named("ccmixterApi"))) }
+    single<SearchSource>(named("deezerSource")) { DeezerSource(get(named("deezerApi"))) }
+    single<SearchSource>(named("audiusSource")) { AudiusSource(get(named("audiusApi"))) }
+    single<SearchSource>(named("archiveSource")) { ArchiveSource(get(named("archiveApi"))) }
+    single<SearchSource>(named("bandcampSource")) {
+        BandcampSource(
+            get(),
+            BuildConfig.BANDCAMP_BASE_URL.ifBlank { NetworkConstants.BANDCAMP_DEFAULT_BASE_URL },
+        )
+    }
+
+    single<SearchSource>(named("jamendoSource")) {
+        val prefs = get<UserPreferences>()
+        JamendoSource(get(named("jamendoApi"))) {
+            prefs.jamendoClientIdSnapshot().ifBlank { BuildConfig.JAMENDO_CLIENT_ID }
+        }
+    }
+
+    single<SearchSource>(named("invidiousSource")) {
+        val prefs = get<UserPreferences>()
+        InvidiousSource(get(named("invidiousApi"))) {
+            prefs.invidiousInstancesSnapshot().ifBlank {
+                BuildConfig.INVIDIOUS_INSTANCES.ifBlank { InvidiousSource.DEFAULT_INSTANCES }
+            }
+        }
+    }
+
+    single<SearchSource>(named("pipedSource")) {
+        PipedSource(get(named("pipedApi")))
+    }
+
+    single { NewPipeSource() }
+
+    single {
+        com.beatly.app.core.data.connectivity.AudioConnectivityChecker(
+            audiusApi = get(named("audiusApi")),
+            pipedApi = get(named("pipedApi")),
+            newPipeSource = get<NewPipeSource>(),
+            userPreferences = get(),
+        )
+    }
+
+    single<MusicRepository> {
+        val prefs = get<UserPreferences>()
+        val sources = listOf<SearchSource>(
+            get<NewPipeSource>(),
+            get(named("audiusSource")),
+            get(named("pipedSource")),
+            get(named("invidiousSource")),
+            get(named("deezerSource")),
+            get(named("archiveSource")),
+            get(named("jamendoSource")),
+            get(named("ccmixterSource")),
+            get(named("pixabaySource")),
+            get(named("uppbeatSource")),
+            get(named("bandcampSource")),
+        )
+        MusicRepositoryImpl(
+            sources = sources,
+            newPipe = get<NewPipeSource>(),
+            audius = get<SearchSource>(named("audiusSource")) as AudiusSource,
+            piped = get<SearchSource>(named("pipedSource")) as PipedSource,
+            invidious = get<SearchSource>(named("invidiousSource")) as InvidiousSource,
+            archive = get<SearchSource>(named("archiveSource")) as ArchiveSource,
+            enabledSourcesProvider = { prefs.enabledSourcesSnapshot() },
+        )
+    }
+}
+
+private fun retrofit(baseUrl: String, client: OkHttpClient, json: Json): Retrofit {
+    return Retrofit.Builder()
+        .baseUrl(baseUrl)
+        .client(client)
+        .addConverterFactory(json.asConverterFactory(JSON_MEDIA_TYPE.toMediaType()))
+        .build()
+}

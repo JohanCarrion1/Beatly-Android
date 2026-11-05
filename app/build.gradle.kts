@@ -1,0 +1,169 @@
+import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ksp)
+}
+
+val envFile = rootProject.file(".env")
+val env = Properties().apply {
+    if (envFile.exists()) envFile.inputStream().use { load(it) }
+}
+
+fun envValue(key: String, fallback: String = ""): String =
+    env.getProperty(key) ?: System.getenv(key) ?: fallback
+
+android {
+    namespace = "com.beatly.app"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.beatly.app"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        vectorDrawables { useSupportLibrary = true }
+
+        buildConfigField("String", "PIXABAY_API_KEY", "\"${envValue("PIXABAY_API_KEY")}\"")
+        buildConfigField(
+            "String",
+            "PIXABAY_BASE_URL",
+            "\"${envValue("PIXABAY_BASE_URL", "https://pixabay.com/api/")}\""
+        )
+        buildConfigField(
+            "String",
+            "UPPBEAT_BASE_URL",
+            "\"${envValue("UPPBEAT_BASE_URL", "https://uppbeat.io/")}\""
+        )
+        buildConfigField("String", "UPPBEAT_TOKEN", "\"${envValue("UPPBEAT_TOKEN")}\"")
+        buildConfigField(
+            "String",
+            "UPPBEAT_SEARCH_PATH",
+            "\"${envValue("UPPBEAT_SEARCH_PATH", "search")}\""
+        )
+        buildConfigField("String", "AUTH_DEFAULT_EMAIL", "\"${envValue("AUTH_DEFAULT_EMAIL")}\"")
+        buildConfigField("String", "AUTH_DEFAULT_PASSWORD", "\"${envValue("AUTH_DEFAULT_PASSWORD")}\"")
+        buildConfigField(
+            "String",
+            "JAMENDO_CLIENT_ID",
+            "\"${envValue("JAMENDO_CLIENT_ID", "709fa152")}\""
+        )
+        buildConfigField(
+            "String",
+            "INVIDIOUS_INSTANCES",
+            "\"${envValue("INVIDIOUS_INSTANCES", "https://invidious.f5.si,https://vid.puffyan.us,https://invidious.privacyredirect.com")}\""
+        )
+        buildConfigField(
+            "String",
+            "BANDCAMP_BASE_URL",
+            "\"${envValue("BANDCAMP_BASE_URL", "https://bandcamp.com/")}\""
+        )
+    }
+
+    buildTypes {
+        debug {
+            isMinifyEnabled = false
+        }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/LICENSE*"
+            excludes += "/META-INF/NOTICE*"
+            excludes += "/META-INF/DEPENDENCIES"
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
+dependencies {
+    implementation(platform(libs.androidx.compose.bom))
+
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.activity.compose)
+
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.graphics)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.splashscreen)
+
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.datastore.preferences)
+
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
+    implementation(libs.media3.ui)
+    implementation(libs.media3.common)
+
+    implementation(libs.koin.android)
+    implementation(libs.koin.androidx.compose)
+    implementation(libs.koin.androidx.navigation)
+
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.serialization)
+    implementation(libs.okhttp)
+    implementation(libs.okhttp.logging)
+    implementation(libs.kotlinx.serialization.json)
+
+    implementation(libs.coil.compose)
+
+    implementation(libs.androidx.palette)
+
+    // On-device YouTube extraction (search + full-length audio). v0.26.5 is the latest tag on
+    // JitPack and bundles its own deps (jsoup, nanjson, rhino 1.8.1, protobuf-javalite); do NOT
+    // pin org.mozilla:rhino manually (older 1.7.14 uses SourceVersion and breaks on Android).
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.analytics)
+
+    debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+}
+
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}

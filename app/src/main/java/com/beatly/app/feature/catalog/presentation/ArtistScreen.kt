@@ -1,0 +1,227 @@
+package com.beatly.app.feature.catalog.presentation
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.beatly.app.core.designsystem.Dimens
+import com.beatly.app.core.designsystem.OnSurfaceVariant
+import com.beatly.app.core.designsystem.Primary
+import com.beatly.app.core.designsystem.component.ArtworkImage
+import com.beatly.app.core.designsystem.component.BeatlyTopBar
+import com.beatly.app.core.designsystem.component.EmptyState
+import com.beatly.app.core.designsystem.component.FollowButton
+import com.beatly.app.core.designsystem.component.SectionHeader
+import com.beatly.app.core.designsystem.component.TrackListItem
+import com.beatly.app.core.designsystem.component.VerifiedBadge
+import com.beatly.app.core.domain.model.Artist
+import com.beatly.app.core.domain.model.formatFans
+import com.beatly.app.feature.home.presentation.TrackCard
+import com.beatly.app.feature.search.presentation.AlbumSection
+import com.beatly.app.feature.search.presentation.ArtistSection
+import org.koin.androidx.compose.koinViewModel
+
+private const val MAX_TOP_TRACKS = 6
+
+@Composable
+fun ArtistScreen(
+    artistId: String,
+    onBack: () -> Unit,
+    onAlbumClick: (String) -> Unit,
+    onArtistClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    viewModel: ArtistViewModel = koinViewModel(),
+) {
+    LaunchedEffect(artistId) { viewModel.load(artistId) }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val artist = state.artist
+    var following by rememberSaveable(artistId) { mutableStateOf(false) }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        BeatlyTopBar(
+            title = artist?.name.orEmpty(),
+            navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
+            onNavigationClick = onBack,
+        )
+
+        when {
+            state.isLoading -> Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(color = Primary)
+            }
+
+            artist == null -> EmptyState(
+                icon = Icons.Outlined.SearchOff,
+                title = "No se pudo cargar el artista",
+                subtitle = state.error,
+            )
+
+            else -> LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = Dimens.SpaceLg),
+            ) {
+                item(key = "header") {
+                    ArtistHeader(
+                        artist = artist,
+                        following = following,
+                        onToggleFollow = { following = !following },
+                    )
+                }
+
+                if (state.topTracks.isNotEmpty()) {
+                    item(key = "popular-header") {
+                        SectionHeader(
+                            title = "Populares",
+                            modifier = Modifier.padding(
+                                horizontal = Dimens.SpaceMd,
+                                vertical = Dimens.SpaceSm,
+                            ),
+                        )
+                    }
+                    items(state.topTracks.take(MAX_TOP_TRACKS), key = { it.id }) { track ->
+                        TrackListItem(
+                            track = track,
+                            onClick = { viewModel.play(track, state.topTracks) },
+                        )
+                    }
+                }
+
+                if (state.albums.isNotEmpty()) {
+                    item(key = "discography") {
+                        AlbumSection(
+                            title = "Discografía",
+                            albums = state.albums,
+                            onAlbumClick = { onAlbumClick(it.id) },
+                        )
+                    }
+                }
+
+                if (state.related.isNotEmpty()) {
+                    item(key = "related") {
+                        ArtistSection(
+                            title = "Con ${artist?.name.orEmpty()}",
+                            artists = state.related,
+                            onArtistClick = { onArtistClick(it.id) },
+                        )
+                    }
+                }
+
+                if (state.albums.isNotEmpty()) {
+                    item(key = "new-releases") {
+                        AlbumSection(
+                            title = "Nuevos lanzamientos",
+                            albums = state.albums
+                                .sortedByDescending { it.releaseDate ?: "" }
+                                .take(10),
+                            onAlbumClick = { onAlbumClick(it.id) },
+                        )
+                    }
+                }
+
+                if (state.videos.isNotEmpty()) {
+                    item(key = "videos-header") {
+                        SectionHeader(
+                            title = "Videos musicales",
+                            modifier = Modifier.padding(
+                                horizontal = Dimens.SpaceMd,
+                                vertical = Dimens.SpaceSm,
+                            ),
+                        )
+                    }
+                    item(key = "videos") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = Dimens.SpaceMd),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
+                        ) {
+                            items(state.videos, key = { it.id }) { video ->
+                                TrackCard(
+                                    track = video,
+                                    onClick = { viewModel.play(video, state.videos) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistHeader(
+    artist: Artist,
+    following: Boolean,
+    onToggleFollow: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(Dimens.SpaceMd),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ArtworkImage(
+            url = artist.pictureUrl,
+            contentDescription = artist.name,
+            modifier = Modifier.size(160.dp),
+            cornerRadius = 80.dp,
+            iconSize = Dimens.IconLg,
+            seed = artist.name,
+        )
+        Spacer(Modifier.height(Dimens.SpaceMd))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = artist.name,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (artist.verified) {
+                Spacer(Modifier.width(Dimens.SpaceSm))
+                VerifiedBadge(size = 18.dp)
+            }
+        }
+        if (artist.fanCount > 0) {
+            Spacer(Modifier.height(Dimens.SpaceXs))
+            Text(
+                text = formatFans(artist.fanCount),
+                style = MaterialTheme.typography.bodyMedium,
+                color = OnSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(Dimens.SpaceMd))
+        FollowButton(following = following, onToggle = onToggleFollow)
+    }
+}

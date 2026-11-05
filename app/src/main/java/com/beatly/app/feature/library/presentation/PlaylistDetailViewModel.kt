@@ -1,0 +1,62 @@
+package com.beatly.app.feature.library.presentation
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.beatly.app.core.domain.model.Playlist
+import com.beatly.app.core.domain.model.Track
+import com.beatly.app.core.domain.repository.PlaylistRepository
+import com.beatly.app.core.player.PlayerConnection
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PlaylistDetailViewModel(
+    private val playlistRepository: PlaylistRepository,
+    private val playerConnection: PlayerConnection,
+) : ViewModel() {
+
+    private val playlistId = MutableStateFlow<Long?>(null)
+
+    val tracks: StateFlow<List<Track>> = playlistId
+        .flatMapLatest { id ->
+            if (id == null) flowOf(emptyList()) else playlistRepository.observePlaylistTracks(id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val playlist: StateFlow<Playlist?> = playlistId
+        .flatMapLatest { id ->
+            if (id == null) {
+                flowOf(null)
+            } else {
+                playlistRepository.observePlaylists().map { list -> list.firstOrNull { it.id == id } }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    fun start(id: Long) {
+        if (playlistId.value != id) playlistId.value = id
+    }
+
+    fun play(track: Track) {
+        val queue = tracks.value
+        if (queue.isEmpty()) return
+        val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        playerConnection.setQueue(queue, index)
+    }
+
+    fun removeTrack(trackId: String) {
+        val id = playlistId.value ?: return
+        viewModelScope.launch { playlistRepository.removeTrack(id, trackId) }
+    }
+
+    private companion object {
+        const val STOP_TIMEOUT_MS = 5_000L
+    }
+}
