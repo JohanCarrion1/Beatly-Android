@@ -114,7 +114,7 @@ ksp {
 
 dependencies {
     // NewPipe Extractor master uses java.nio APIs that do not exist on Android below API 33.
-    coreLibraryDesugaging("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
     implementation(platform(libs.androidx.compose.bom))
 
