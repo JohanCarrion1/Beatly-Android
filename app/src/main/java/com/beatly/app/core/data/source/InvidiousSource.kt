@@ -174,17 +174,17 @@ class InvidiousSource(
     private fun thumbnail(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
     companion object {
+        // Official live instances (docs.invidious.io, nov 2026).
         const val DEFAULT_INSTANCES =
-            "https://invidious.f5.si,https://invidious.materialio.us,https://invidious.nerdvpn.de"
+            "https://inv.nadeko.net,https://invidious.nerdvpn.de," +
+                "https://yt.chocolatemoo53.com,https://invidious.tiekoetter.com"
 
         /** Known-good instances appended when the configured ones fail. */
         val EXTRA_FALLBACKS = listOf(
-            "https://invidious.f5.si",
-            "https://invidious.materialio.us",
-            "https://invidious.nerdvpn.de",
             "https://inv.nadeko.net",
-            "https://invidious.reallyaweso.me",
-            "https://inv.tux.pizza",
+            "https://invidious.nerdvpn.de",
+            "https://yt.chocolatemoo53.com",
+            "https://invidious.tiekoetter.com",
         )
 
         private const val INSTANCE_TIMEOUT_MS = 6_000L

@@ -209,10 +209,13 @@ class PipedSource(
             "https://pipedapi.drgns.space",
             "https://piped-api.lunar.icu",
             "https://pipedapi.smnz.de",
+            "https://pipedapi.r4fo.com",
+            "https://pipedapi.leptons.xyz",
+            "https://pipedapi.colinslegacy.com",
         )
 
         private const val INSTANCE_TIMEOUT_MS = 6_000L
-        private const val MAX_INSTANCES = 7
+        private const val MAX_INSTANCES = 10
         private const val FILTER = "music_songs"
         private const val MAX_ITEMS = 15
         private const val DEFAULT_TITLE = "Video"

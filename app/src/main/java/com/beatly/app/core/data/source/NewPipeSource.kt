@@ -132,7 +132,17 @@ class NewPipeSource : SearchSource {
 
     private suspend fun searchItemsLocked(query: String): List<StreamInfoItem> {
         val service = ServiceList.YouTube
-        val handler = service.searchQHFactory.fromQuery(query.trim(), listOf(MUSIC_FILTER), "")
+        // YouTube Music first; if it yields nothing for this query/region, retry with a general
+        // YouTube search so coverage stays as broad as possible.
+        val musicItems = runCatching {
+            val handler = service.searchQHFactory.fromQuery(query.trim(), listOf(MUSIC_FILTER), "")
+            val extractor = service.getSearchExtractor(handler)
+            extractor.fetchPage()
+            extractor.initialPage.items.filterIsInstance<StreamInfoItem>()
+        }.getOrDefault(emptyList())
+        if (musicItems.isNotEmpty()) return musicItems.take(MAX_ITEMS)
+
+        val handler = service.searchQHFactory.fromQuery(query.trim(), emptyList(), "")
         val extractor = service.getSearchExtractor(handler)
         extractor.fetchPage()
         return extractor.initialPage.items
@@ -180,7 +190,11 @@ class NewPipeSource : SearchSource {
      * Prefers progressive `audio/mp4` (plays everywhere in ExoPlayer), then MP3, then WebM/Opus.
      */
     private fun bestAudioUrl(streams: List<AudioStream>): String? {
-        val playable = streams.filter { it.isUrl && !it.content.isNullOrBlank() }
+        // Newer extractor versions may mark URL streams with isUrl=false; accept any stream
+        // whose content is a usable http(s) URL.
+        val playable = streams.filter { s ->
+            !s.content.isNullOrBlank() && (s.isUrl || s.content!!.startsWith("http"))
+        }
         if (playable.isEmpty()) return null
         val target = TARGET_BITRATE_KBPS * 1000
         val filtered = playable.filter { it.averageBitrate <= target }

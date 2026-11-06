@@ -26,7 +26,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -58,7 +58,7 @@ android {
         buildConfigField(
             "String",
             "INVIDIOUS_INSTANCES",
-            "\"${envValue("INVIDIOUS_INSTANCES", "https://invidious.f5.si,https://vid.puffyan.us,https://invidious.privacyredirect.com")}\""
+            "\"${envValue("INVIDIOUS_INSTANCES", "https://inv.nadeko.net,https://invidious.nerdvpn.de,https://yt.chocolatemoo53.com,https://invidious.tiekoetter.com")}\""
         )
         buildConfigField(
             "String",
@@ -82,6 +82,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -112,6 +113,9 @@ ksp {
 }
 
 dependencies {
+    // NewPipe Extractor master uses java.nio APIs that do not exist on Android below API 33.
+    coreLibraryDesugaging("com.android.tools:desugar_jdk_libs_nio:2.1.5")
+
     implementation(platform(libs.androidx.compose.bom))
 
     implementation(libs.androidx.core.ktx)
@@ -152,10 +156,12 @@ dependencies {
 
     implementation(libs.androidx.palette)
 
-    // On-device YouTube extraction (search + full-length audio). v0.26.5 is the latest tag on
-    // JitPack and bundles its own deps (jsoup, nanjson, rhino 1.8.1, protobuf-javalite); do NOT
-    // pin org.mozilla:rhino manually (older 1.7.14 uses SourceVersion and breaks on Android).
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.26.5")
+    // On-device YouTube extraction (search + full-length audio). Pinned to the master commit
+    // used by the official NewPipe app (v0.26.5 is ~2 years old and its YouTube extraction is
+    // broken today, which made playback fall back to 30s Deezer previews). It bundles its own
+    // deps (jsoup, nanojson, rhino, protobuf); do NOT pin org.mozilla:rhino manually (older
+    // 1.7.14 uses SourceVersion and breaks on Android). Requires desugar_jdk_libs_nio below.
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:6cb36e982311dc1c529997bc329013afe75f37d1")
 
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)
