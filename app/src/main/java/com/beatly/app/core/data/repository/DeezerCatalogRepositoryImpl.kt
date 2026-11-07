@@ -5,12 +5,18 @@ import com.beatly.app.core.data.remote.dto.DeezerAlbumFullDto
 import com.beatly.app.core.data.remote.dto.DeezerArtistFullDto
 import com.beatly.app.core.data.remote.dto.DeezerPlaylistDto
 import com.beatly.app.core.data.remote.dto.DeezerTrackDto
+import com.beatly.app.core.data.remote.dto.DeezerTrackListResponse
 import com.beatly.app.core.domain.model.Album
 import com.beatly.app.core.domain.model.Artist
 import com.beatly.app.core.domain.model.CatalogPlaylist
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.repository.CatalogRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * Deezer-backed catalog browsing (artists, albums, playlists). Deezer's public API needs no key and
@@ -36,6 +42,11 @@ class DeezerCatalogRepositoryImpl(
             api.searchPlaylists(query.trim(), PAGE_SIZE, offset(page)).data.mapNotNull { it.toPlaylist() }
         }.getOrDefault(emptyList())
 
+    override suspend fun searchTracks(query: String, page: Int): List<Track> =
+        runCatching {
+            api.search(query.trim(), PAGE_SIZE, offset(page)).data.mapNotNull { it.toTrack() }
+        }.getOrDefault(emptyList())
+
     override suspend fun artist(artistId: String): Artist? =
         runCatching { api.artist(artistId).toArtist() }.getOrNull()
 
@@ -53,6 +64,35 @@ class DeezerCatalogRepositoryImpl(
         runCatching {
             api.artistRelated(artistId, RELATED_LIMIT).data.mapNotNull { it.toArtist() }
         }.getOrDefault(emptyList())
+
+    override suspend fun artistSongs(artistId: String): List<Track> {
+        val top = artistTopTracks(artistId)
+        if (top.size >= SONGS_FROM_TOP_MIN) return top
+
+        // Small artists usually have no "top" chart on Deezer, so the song list is rebuilt from
+        // their own releases; this way the artist page still lists every song.
+        val releases = artistAlbums(artistId)
+            .filter { it.artistId == artistId }
+            .take(SONGS_MAX_ALBUMS)
+
+        val fromAlbums = coroutineScope {
+            val semaphore = Semaphore(ALBUM_FETCH_CONCURRENCY)
+            releases.map { album ->
+                async {
+                    semaphore.withPermit {
+                        runCatching { api.albumTracks(album.id, TRACKS_LIMIT) }
+                            .getOrDefault(DeezerTrackListResponse())
+                            .data
+                            .mapNotNull { it.toTrack() }
+                    }
+                }
+            }.awaitAll()
+        }.flatten()
+
+        return (top + fromAlbums)
+            .distinctBy { "${it.title.lowercase().trim()}|${it.artist.lowercase().trim()}" }
+            .sortedByDescending { it.popularity ?: 0L }
+    }
 
     override suspend fun album(albumId: String): Album? =
         runCatching { api.album(albumId).toAlbum() }.getOrNull()
@@ -132,5 +172,8 @@ class DeezerCatalogRepositoryImpl(
         const val ALBUMS_LIMIT = 30
         const val RELATED_LIMIT = 20
         const val TRACKS_LIMIT = 100
+        const val SONGS_FROM_TOP_MIN = 5
+        const val SONGS_MAX_ALBUMS = 30
+        const val ALBUM_FETCH_CONCURRENCY = 4
     }
 }

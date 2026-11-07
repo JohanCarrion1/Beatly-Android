@@ -14,11 +14,19 @@ interface CatalogRepository {
     suspend fun searchArtists(query: String, page: Int = 1): List<Artist>
     suspend fun searchAlbums(query: String, page: Int = 1): List<Album>
     suspend fun searchPlaylists(query: String, page: Int = 1): List<CatalogPlaylist>
+    suspend fun searchTracks(query: String, page: Int = 1): List<Track>
 
     suspend fun artist(artistId: String): Artist?
     suspend fun artistTopTracks(artistId: String): List<Track>
     suspend fun artistAlbums(artistId: String): List<Album>
     suspend fun artistRelated(artistId: String): List<Artist>
+
+    /**
+     * Every song of an artist: Deezer's "top" chart when it exists, and otherwise the tracks of
+     * their own releases. Small artists usually have no top chart on Deezer, so this fallback is
+     * what makes the artist page list all of their songs (Spotify-style).
+     */
+    suspend fun artistSongs(artistId: String): List<Track>
 
     suspend fun album(albumId: String): Album?
     suspend fun albumTracks(albumId: String): List<Track>
