@@ -21,6 +21,7 @@ import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,6 +66,7 @@ fun ArtistScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val artist = state.artist
     var following by rememberSaveable(artistId) { mutableStateOf(false) }
+    var showAllSongs by rememberSaveable(artistId) { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
         BeatlyTopBar(
@@ -109,11 +111,31 @@ fun ArtistScreen(
                             ),
                         )
                     }
-                    items(state.topTracks.take(MAX_TOP_TRACKS), key = { it.id }) { track ->
+                    items(
+                        if (showAllSongs) state.topTracks else state.topTracks.take(MAX_TOP_TRACKS),
+                        key = { it.id },
+                    ) { track ->
                         TrackListItem(
                             track = track,
                             onClick = { viewModel.play(track, state.topTracks) },
                         )
+                    }
+                    if (state.topTracks.size > MAX_TOP_TRACKS) {
+                        item(key = "popular-toggle") {
+                            TextButton(
+                                onClick = { showAllSongs = !showAllSongs },
+                                modifier = Modifier.padding(start = Dimens.SpaceSm),
+                            ) {
+                                Text(
+                                    text = if (showAllSongs) {
+                                        "Ver menos"
+                                    } else {
+                                        "Ver más (${state.topTracks.size} canciones)"
+                                    },
+                                    color = Primary,
+                                )
+                            }
+                        }
                     }
                 }
 

@@ -145,6 +145,8 @@ class SearchViewModel(
                                 .getOrDefault(emptyList()),
                             playlists = runCatching { catalogRepository.searchPlaylists(query, 1) }
                                 .getOrDefault(emptyList()),
+                            tracks = runCatching { catalogRepository.searchTracks(query, 1) }
+                                .getOrDefault(emptyList()),
                         )
                     }
                 } else {
@@ -155,10 +157,13 @@ class SearchViewModel(
         }
             .onSuccess { (results, catalog) ->
                 _uiState.update { state ->
+                    // Deezer's catalog tracks go first (clean metadata of the artist's own
+                    // songs, Spotify-style); results from the audio sources are appended and
+                    // deduped.
                     val merged = if (reset) {
-                        results
+                        (catalog?.tracks.orEmpty() + results).distinctBy { it.songKey() }
                     } else {
-                        (state.tracks + results).distinctBy { it.id }
+                        (state.tracks + results).distinctBy { it.songKey() }
                     }
                     state.copy(
                         isLoading = false,
@@ -184,10 +189,15 @@ class SearchViewModel(
             }
     }
 
+    /** The same song found by both Deezer's catalog and the audio sources counts once. */
+    private fun Track.songKey(): String =
+        "${title.lowercase().trim()}|${artist.lowercase().trim()}"
+
     private data class CatalogBundle(
         val artists: List<Artist>,
         val albums: List<Album>,
         val playlists: List<CatalogPlaylist>,
+        val tracks: List<Track>,
     )
 
     private companion object {

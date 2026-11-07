@@ -43,7 +43,9 @@ class ArtistViewModel(
 
         viewModelScope.launch {
             val artist = runCatching { catalogRepository.artist(artistId) }.getOrNull()
-            val topTracks = runCatching { catalogRepository.artistTopTracks(artistId) }
+            // artistSongs = Deezer top chart, falling back to the artist's own releases so the
+            // page always lists every song of the artist, even small ones without a chart.
+            val topTracks = runCatching { catalogRepository.artistSongs(artistId) }
                 .getOrDefault(emptyList())
             val albums = runCatching { catalogRepository.artistAlbums(artistId) }
                 .getOrDefault(emptyList())
