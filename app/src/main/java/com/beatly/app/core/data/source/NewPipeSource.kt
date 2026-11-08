@@ -34,7 +34,7 @@ class NewPipeSource : SearchSource {
 
     override val source = TrackSource.INVIDIOUS
 
-    private data class CachedAudio(val url: String, val expiresAtMillis: Long)
+    private data class CachedAudio(val url: String, expiresAtMillis: Long)
 
     private val streamCache = ConcurrentHashMap<String, CachedAudio>()
     private val extractorSemaphore = Semaphore(1)
@@ -71,7 +71,7 @@ class NewPipeSource : SearchSource {
         } ?: return null
 
         val audioUrl = bestAudioUrl(info.audioStreams) ?: return null
-        streamCache[videoId] = CachedAudio(audioUrl, System.currentTimeMillis() + 24L*60*60*1000L)
+        streamCache[videoId] = CachedAudio(audioUrl, System.currentTimeMillis() + 24L*60L*60L*1000L)
         Log.d(TAG, "Stream de audio (NewPipe): $audioUrl")
         return Track(
             id = "$INVIDIOUS_PREFIX$videoId",
@@ -182,8 +182,9 @@ class NewPipeSource : SearchSource {
      * accepted; this is what prevents a cover, a remix or an unrelated video from playing under
      * a song's name.
      */
-    private fun bestItem(track: Track, items: List<StreamInfoItem>): StreamInfoItem? =
-        items
+    private fun bestItem(track: Track, items: List<StreamInfoItem>): StreamInfoItem? {
+        // Primera pasada: filtro estricto (título + artista), como siempre.
+        val strict = items
             .filter { item ->
                 TrackMatcher.isMatch(track.title, item.name.orEmpty(), track.artist, item.uploaderName.orEmpty())
             }
@@ -191,6 +192,21 @@ class NewPipeSource : SearchSource {
                 TrackMatcher.score(track.title, item.name.orEmpty(), track.artist, item.uploaderName.orEmpty()) +
                     TrackMatcher.durationBonus(track.durationSeconds, item.duration)
             }
+        if (strict != null) return strict
+
+        // Segunda pasada (nueva): el catálogo (Deezer) sabe la duración EXACTA de la canción;
+        // un video de YouTube con el mismo título y duración casi idéntica (±15s) es casi
+        // seguro la misma grabación. Esto rescata las canciones que antes quedaban en 30s.
+        return items
+            .filter { item ->
+                TrackMatcher.titleScore(track.title, item.name.orEmpty()) >= 0.6 &&
+                    TrackMatcher.durationBonus(track.durationSeconds, item.duration) > 0.0
+            }
+            .maxByOrNull { item ->
+                TrackMatcher.titleScore(track.title, item.name.orEmpty()) +
+                    TrackMatcher.durationBonus(track.durationSeconds, item.duration)
+            }
+    }
 
     /**
      * Prefers progressive `audio/mp4` (plays everywhere in ExoPlayer), then MP3, then WebM/Opus.
