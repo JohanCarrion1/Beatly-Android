@@ -5,6 +5,7 @@ import com.beatly.app.core.data.source.newpipe.NewPipeDownloader
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.source.SearchSource
+import com.beatly.app.core.domain.util.TrackMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.NewPipe
@@ -113,7 +114,7 @@ class NewPipeSource : SearchSource {
 
         val item = extractorSemaphore.withPermit {
             withContext(Dispatchers.IO) {
-                runCatching { bestItem(query, searchItemsLocked(query)) }.getOrNull()
+                runCatching { bestItem(track, searchItemsLocked(query)) }.getOrNull()
             }
         } ?: return null
 
@@ -176,15 +177,20 @@ class NewPipeSource : SearchSource {
         }
     }
 
-    private fun bestItem(query: String, items: List<StreamInfoItem>): StreamInfoItem? {
-        if (items.isEmpty()) return null
-        val tokens = query.lowercase().split(Regex("\\s+")).filter { it.length > 2 }
-        if (tokens.isEmpty()) return items.first()
-        return items.maxByOrNull { item ->
-            val haystack = "${item.name} ${item.uploaderName}".lowercase()
-            tokens.count { haystack.contains(it) }
-        } ?: items.first()
-    }
+    /**
+     * Only candidates whose title (and artist, when known) really match the wanted song are
+     * accepted; this is what prevents a cover, a remix or an unrelated video from playing under
+     * a song's name.
+     */
+    private fun bestItem(track: Track, items: List<StreamInfoItem>): StreamInfoItem? =
+        items
+            .filter { item ->
+                TrackMatcher.isMatch(track.title, item.name.orEmpty(), track.artist, item.uploaderName.orEmpty())
+            }
+            .maxByOrNull { item ->
+                TrackMatcher.score(track.title, item.name.orEmpty(), track.artist, item.uploaderName.orEmpty()) +
+                    TrackMatcher.durationBonus(track.durationSeconds, item.duration)
+            }
 
     /**
      * Prefers progressive `audio/mp4` (plays everywhere in ExoPlayer), then MP3, then WebM/Opus.
