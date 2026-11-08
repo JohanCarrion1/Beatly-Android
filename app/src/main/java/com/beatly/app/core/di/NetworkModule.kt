@@ -21,6 +21,7 @@ import com.beatly.app.core.data.source.BandcampSource
 import com.beatly.app.core.data.source.CcMixterSource
 import com.beatly.app.core.data.source.DeezerSource
 import com.beatly.app.core.data.source.InvidiousSource
+import com.beatly.app.core.data.source.JioSaavnSource
 import com.beatly.app.core.data.source.JamendoSource
 import com.beatly.app.core.data.source.NewPipeSource
 import com.beatly.app.core.data.source.PipedSource
@@ -156,6 +157,8 @@ val networkModule = module {
 
     single { NewPipeSource() }
 
+    single { JioSaavnSource(get()) }
+
     single {
         com.beatly.app.core.data.connectivity.AudioConnectivityChecker(
             audiusApi = get(named("audiusApi")),
@@ -180,6 +183,7 @@ val networkModule = module {
         MusicRepositoryImpl(
             sources = sources,
             newPipe = get<NewPipeSource>(),
+            jiosaavn = get<JioSaavnSource>(),
             audius = get<SearchSource>(named("audiusSource")) as AudiusSource,
             piped = get<SearchSource>(named("pipedSource")) as PipedSource,
             invidious = get<SearchSource>(named("invidiousSource")) as InvidiousSource,

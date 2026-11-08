@@ -67,11 +67,10 @@ class DeezerCatalogRepositoryImpl(
         }.getOrDefault(emptyList())
 
     override suspend fun artistSongs(artistId: String): List<Track> {
+        // TODAS las canciones: el "top" de Deezer solo trae ~20 y los artistas chicos ni
+        // siquiera lo tienen, así que la lista SIEMPRE se arma con el top + TODOS sus
+        // lanzamientos propios (álbumes y singles), deduplicada y ordenada por popularidad.
         val top = artistTopTracks(artistId)
-        if (top.size >= SONGS_FROM_TOP_MIN) return top
-
-        // Small artists usually have no "top" chart on Deezer, so the song list is rebuilt from
-        // their own releases; this way the artist page still lists every song.
         val releases = artistAlbums(artistId)
             .filter { it.artistId == artistId }
             .take(SONGS_MAX_ALBUMS)
@@ -90,8 +89,10 @@ class DeezerCatalogRepositoryImpl(
             }.awaitAll()
         }.flatten()
 
+        // Dedupe por TÍTULO normalizado (todas son del mismo artista): la misma canción suele
+        // repetirse en varios álbumes/compilados con el artista escrito distinto.
         return (top + fromAlbums)
-                        .distinctBy { TrackMatcher.dedupeKey(it.title, it.artist) }
+            .distinctBy { TrackMatcher.dedupeKey(it.title, "") }
             .sortedByDescending { it.popularity ?: 0L }
     }
 
@@ -170,11 +171,10 @@ class DeezerCatalogRepositoryImpl(
     private companion object {
         const val PAGE_SIZE = 25
         const val TOP_TRACKS_LIMIT = 20
-        const val ALBUMS_LIMIT = 30
+        const val ALBUMS_LIMIT = 100
         const val RELATED_LIMIT = 20
         const val TRACKS_LIMIT = 100
-        const val SONGS_FROM_TOP_MIN = 5
-        const val SONGS_MAX_ALBUMS = 30
-        const val ALBUM_FETCH_CONCURRENCY = 4
+        const val SONGS_MAX_ALBUMS = 60
+        const val ALBUM_FETCH_CONCURRENCY = 6
     }
 }

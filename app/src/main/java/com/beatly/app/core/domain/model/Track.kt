@@ -9,7 +9,8 @@ enum class TrackSource {
     CCMIXTER,
     PIXABAY,
     UPPBEAT,
-    BANDCAMP;
+    BANDCAMP,
+    JIOSAAVN;
 
     val badge: String
         get() = when (this) {
@@ -22,6 +23,7 @@ enum class TrackSource {
             PIXABAY -> "PX"
             UPPBEAT -> "UP"
             BANDCAMP -> "BC"
+            JIOSAAVN -> "JS"
         }
 
     /** ARGB color used by the source badge in the UI. */
@@ -36,6 +38,7 @@ enum class TrackSource {
             PIXABAY -> 0xFF3949AB.toInt()
             UPPBEAT -> 0xFF00ACC1.toInt()
             BANDCAMP -> 0xFF00897B.toInt()
+            JIOSAAVN -> 0xFF558B2F.toInt()
         }
 
     val displayName: String
@@ -49,12 +52,13 @@ enum class TrackSource {
             PIXABAY -> "Pixabay"
             UPPBEAT -> "Uppbeat"
             BANDCAMP -> "Bandcamp"
+            JIOSAAVN -> "JioSaavn"
         }
 
     /** Sources that serve playable full-length audio directly. Deezer/Bandcamp need resolving. */
     val providesFullAudio: Boolean
         get() = when (this) {
-            AUDIUS, INVIDIOUS, ARCHIVE, JAMENDO, CCMIXTER, PIXABAY, UPPBEAT -> true
+            AUDIUS, INVIDIOUS, ARCHIVE, JAMENDO, CCMIXTER, PIXABAY, UPPBEAT, JIOSAAVN -> true
             DEEZER, BANDCAMP -> false
         }
 
@@ -74,6 +78,7 @@ enum class TrackSource {
             PIXABAY -> 6
             UPPBEAT -> 7
             BANDCAMP -> 8
+            JIOSAAVN -> 9
         }
 }
 

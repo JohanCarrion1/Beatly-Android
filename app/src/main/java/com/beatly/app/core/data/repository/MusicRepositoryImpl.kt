@@ -4,6 +4,7 @@ import android.util.Log
 import com.beatly.app.core.data.source.ArchiveSource
 import com.beatly.app.core.data.source.AudiusSource
 import com.beatly.app.core.data.source.InvidiousSource
+import com.beatly.app.core.data.source.JioSaavnSource
 import com.beatly.app.core.data.source.NewPipeSource
 import com.beatly.app.core.data.source.PipedSource
 import com.beatly.app.core.domain.model.Track
@@ -13,7 +14,10 @@ import com.beatly.app.core.domain.source.SearchSource
 import com.beatly.app.core.domain.util.TrackMatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
@@ -23,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap
 class MusicRepositoryImpl(
     private val sources: List<SearchSource>,
     private val newPipe: NewPipeSource? = null,
+    private val jiosaavn: JioSaavnSource? = null,
     private val audius: AudiusSource? = null,
     private val piped: PipedSource? = null,
     private val invidious: InvidiousSource? = null,
@@ -69,15 +74,15 @@ class MusicRepositoryImpl(
      * Turns a metadata-only track (Deezer 30s preview, Piped/Invidious/Archive metadata) into a
      * full-length, playable one.
      *
-     * Order (first success wins):
-     *  1. Track already carries a real (non-preview) URL -> play as-is.
-     *  2. Resolve the track's own source id directly (exact + fast).
-     *  3. NewPipe Extractor (on-device YouTube) name search -> full-length audio. Priority 1
-     *     because it runs locally and therefore also works where the YouTube front-ends are blocked.
-     *  4. Audius name search "{artist} {title}" with a >= 0.7 similarity gate.
-     *  5. Piped (YouTube) name search -> best video -> `/streams/{id}`.
-     *  6. Invidious (YouTube) as a second YouTube backend.
-     *  7. Give up and keep the original track (Deezer preview = last-resort 30s audio).
+     * Resolution (first success wins):
+     *  1. Track already carries a real (non-preview) URL or is local -> play as-is.
+     *  2. Cached stream from a previous resolution of the same id.
+     *  3. PARALLEL RACE: NewPipe (on-device YouTube), JioSaavn (direct full-length streams),
+     *     Audius, Piped and Invidious all run AT THE SAME TIME, each with its own timeout, and
+     *     the first real TrackMatcher match wins. The old serial chain burned the whole budget
+     *     on the first source, so famous songs fell back to the 30s preview.
+     *  4. Direct id resolution (exact video id / archive id) as fallback.
+     *  5. Give up and keep the original track (Deezer preview = last-resort 30s audio).
      */
     override suspend fun resolvePlayable(track: Track): Track {
         if (track.localUri?.isNotBlank() == true) return track
@@ -91,7 +96,7 @@ class MusicRepositoryImpl(
 
         val resolved = withTimeoutOrNull(RESOLVE_TIMEOUT_MS) {
             withRetry(attempts = RESOLVE_ATTEMPTS, initialDelayMs = RESOLVE_BACKOFF_MS) {
-                // Prioritize YouTube Music via NewPipe first - NEVER use preview as primary
+                // Carrera paralela de todas las fuentes: la primera con match real gana
                 resolveBySearch(track) ?: resolveDirect(track)
             }
         }
@@ -167,52 +172,70 @@ class MusicRepositoryImpl(
         else -> null
     }
 
-    /** Name-based upgrade: NewPipe first (on-device YouTube), then Audius, Piped and Invidious. */
-    private suspend fun resolveBySearch(track: Track): Track? {
+    /**
+     * Name-based upgrade run as a PARALLEL RACE: every back-end (NewPipe, JioSaavn, Audius,
+     * Piped, Invidious) starts at the same time with its own timeout, and the first REAL match
+     * (TrackMatcher) with a playable URL wins; the rest are cancelled. The old serial chain
+     * (NewPipe 12s -> Audius -> Piped -> Invidious) burned the whole budget on the first
+     * source, so songs like "La Bella y la Bestia" fell back to the 30s preview before
+     * Piped/Invidious were even tried.
+     */
+    private suspend fun resolveBySearch(track: Track): Track? = coroutineScope {
         val query = listOf(track.artist, track.title)
             .filter { it.isNotBlank() }
             .joinToString(separator = " ")
-        if (query.isBlank()) return null
+        if (query.isBlank()) return@coroutineScope null
 
-        newPipe?.let { source ->
-            runCatching { source.resolveFullAudio(track) }.getOrNull()?.let { resolved ->
-                Log.d(TAG, "NewPipe encontró video: ${resolved.title}")
-                return resolved
-            }
-            Log.d(TAG, "NewPipe sin resultado, probando Audius")
-        }
+        val channel = Channel<Track>(Channel.UNLIMITED)
 
-        audius?.let { source ->
-            Log.d(TAG, "Buscando en Audius: $query")
-            val results = runCatching { source.search(query, page = 1) }.getOrNull().orEmpty()
-            pickAudiusBest(track, results)?.let { best ->
-                Log.d(TAG, "Audius encontró: ${best.title} - ${best.artist}")
-                return best.copy(
-                    id = track.id,
-                    title = track.title.takeIf { it.isNotBlank() } ?: best.title,
-                    artist = track.artist.takeIf { it.isNotBlank() } ?: best.artist,
-                    artworkUrl = track.artworkUrl ?: best.artworkUrl,
-                )
-            }
-            Log.d(TAG, "Audius sin match (${results.size} resultados), probando Piped")
-        }
-
-        piped?.let { source ->
-            runCatching { source.resolveFullAudio(track) }.getOrNull()?.let { resolved ->
-                Log.d(TAG, "Piped encontró video: ${resolved.title}")
-                return resolved
-            }
-            Log.d(TAG, "Piped sin resultado, probando Invidious")
-        }
-
-        invidious?.let { source ->
-            runCatching { source.resolveFullAudio(track) }.getOrNull()?.let { resolved ->
-                Log.d(TAG, "Invidious encontró video: ${resolved.title}")
-                return resolved
+        fun found(label: String, result: Track?) {
+            if (result?.audioUrl?.isNotBlank() == true) {
+                Log.d(TAG, label + " resolvió audio completo")
+                runCatching { channel.send(result) }
             }
         }
 
-        return null
+        val jobs = listOf(
+            launch {
+                found("NewPipe", withTimeoutOrNull(BACKEND_NEWPIPE_MS) {
+                    runCatching { newPipe?.resolveFullAudio(track) }.getOrNull()
+                })
+            },
+            launch {
+                found("JioSaavn", withTimeoutOrNull(BACKEND_JIOSAAVN_MS) {
+                    runCatching { jiosaavn?.resolveFullAudio(track) }.getOrNull()
+                })
+            },
+            launch {
+                found("Audius", withTimeoutOrNull(BACKEND_AUDIUS_MS) {
+                    val results = runCatching { audius?.search(query, page = 1) }.getOrNull().orEmpty()
+                    pickAudiusBest(track, results)?.let { best ->
+                        best.copy(
+                            id = track.id,
+                            title = track.title.takeIf { it.isNotBlank() } ?: best.title,
+                            artist = track.artist.takeIf { it.isNotBlank() } ?: best.artist,
+                            artworkUrl = track.artworkUrl ?: best.artworkUrl,
+                        )
+                    }
+                })
+            },
+            launch {
+                found("Piped", withTimeoutOrNull(BACKEND_PIPED_MS) {
+                    runCatching { piped?.resolveFullAudio(track) }.getOrNull()
+                })
+            },
+            launch {
+                found("Invidious", withTimeoutOrNull(BACKEND_INVIDIOUS_MS) {
+                    runCatching { invidious?.resolveFullAudio(track) }.getOrNull()
+                })
+            },
+        )
+
+        // La primera coincidencia real gana; si nadie la encuentra, espera el tope de la carrera.
+        val winner = withTimeoutOrNull(RACE_WINNER_MS) { channel.receive() }
+        jobs.forEach { it.cancel() }
+        channel.close()
+        winner
     }
 
     /**
@@ -257,8 +280,14 @@ class MusicRepositoryImpl(
         const val MAX_CONCURRENT_SOURCES = 3
         const val SOURCE_TIMEOUT_MS = 9_000L
         const val RESOLVE_TIMEOUT_MS = 25_000L
-        const val RESOLVE_ATTEMPTS = 3
+        const val RESOLVE_ATTEMPTS = 2
         const val RESOLVE_BACKOFF_MS = 500L
+        const val BACKEND_NEWPIPE_MS = 10_000L
+        const val BACKEND_JIOSAAVN_MS = 8_000L
+        const val BACKEND_AUDIUS_MS = 7_000L
+        const val BACKEND_PIPED_MS = 8_000L
+        const val BACKEND_INVIDIOUS_MS = 8_000L
+        const val RACE_WINNER_MS = 11_000L
         const val STREAM_CACHE_TTL_MS = 60L * 60L * 1000L
         const val INVIDIOUS_PREFIX = "invidious:"
         const val ARCHIVE_PREFIX = "archive:"
