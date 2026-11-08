@@ -217,7 +217,7 @@ class PipedSource(
             "https://pipedapi.drgns.space",
             "https://pipedapi.kavin.rocks",
             "https://pipedapi-libre.kavin.rocks",
-            "https://piped.yt".let { "https://api.piped.yt" },
+            "https://api.piped.yt",
             "https://pipedapi.adminforge.de",
             "https://pipedapi.owo.si",
             "https://pipedapi.ducks.party",
