@@ -15,6 +15,7 @@ import com.beatly.app.core.domain.repository.CatalogRepository
 import com.beatly.app.core.domain.repository.LikeRepository
 import com.beatly.app.core.domain.repository.MusicRepository
 import com.beatly.app.core.domain.repository.PlaylistRepository
+import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.player.PlayerConnection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -189,9 +190,12 @@ class SearchViewModel(
             }
     }
 
-    /** The same song found by both Deezer's catalog and the audio sources counts once. */
-    private fun Track.songKey(): String =
-        "${title.lowercase().trim()}|${artist.lowercase().trim()}"
+    /**
+     * The same song found by both Deezer's catalog and the audio sources counts once.
+     * [TrackMatcher.dedupeKey] normalizes the title ("Song (Official Video)" == "Song"), so
+     * variants of the same track no longer appear separated in the results.
+     */
+    private fun Track.songKey(): String = TrackMatcher.dedupeKey(title, artist)
 
     private data class CatalogBundle(
         val artists: List<Artist>,

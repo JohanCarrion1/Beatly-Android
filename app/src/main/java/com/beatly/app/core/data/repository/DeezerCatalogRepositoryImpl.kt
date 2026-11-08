@@ -12,6 +12,7 @@ import com.beatly.app.core.domain.model.CatalogPlaylist
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.repository.CatalogRepository
+import com.beatly.app.core.domain.util.TrackMatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -90,7 +91,7 @@ class DeezerCatalogRepositoryImpl(
         }.flatten()
 
         return (top + fromAlbums)
-            .distinctBy { "${it.title.lowercase().trim()}|${it.artist.lowercase().trim()}" }
+                        .distinctBy { TrackMatcher.dedupeKey(it.title, it.artist) }
             .sortedByDescending { it.popularity ?: 0L }
     }
 
