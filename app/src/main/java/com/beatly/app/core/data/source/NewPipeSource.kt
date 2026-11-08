@@ -34,7 +34,7 @@ class NewPipeSource : SearchSource {
 
     override val source = TrackSource.INVIDIOUS
 
-    private data class CachedAudio(val url: String, expiresAtMillis: Long)
+    private data class CachedAudio(val url: String, val expiresAtMillis: Long)
 
     private val streamCache = ConcurrentHashMap<String, CachedAudio>()
     private val extractorSemaphore = Semaphore(1)
