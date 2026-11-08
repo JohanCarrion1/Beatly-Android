@@ -98,10 +98,13 @@ object TrackMatcher {
      * como "Live", "Remix", "Cover" o "Instrumental" se conserva a propósito: marca otra
      * grabación. Todo SIN Regex (ver comentario de clase).
      */
-    fun normalize(value: String): String =
-        tokenize(stripGroups(Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)))
+    fun normalize(value: String): String {
+        val lowered = Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)
+            .filterNot { it in COMBINING_MARKS }
+        return tokenize(stripGroups(lowered))
             .filter { it !in NOISE_WORDS }
             .joinToString(" ")
+    }
 
     /** Quita el contenido entre paréntesis/corchetes/llaves sin usar Regex. */
     private fun stripGroups(value: String): String {
