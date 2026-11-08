@@ -86,6 +86,18 @@ class ArtistViewModel(
         playerConnection.setQueue(source, index)
     }
 
+    /** Botón "Reproducir" del artista (estilo YouTube Music): lanza todas sus canciones. */
+    fun playAll(queue: List<Track>) {
+        if (queue.isEmpty()) return
+        playerConnection.setQueue(queue, 0)
+    }
+
+    /** Botón "Aleatorio": arranca la discografía completa en una canción al azar. */
+    fun shuffleAll(queue: List<Track>) {
+        if (queue.isEmpty()) return
+        playerConnection.setQueue(queue, queue.indices.random())
+    }
+
     private companion object {
         const val MAX_VIDEOS = 10
     }
