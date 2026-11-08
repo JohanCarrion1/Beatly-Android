@@ -256,7 +256,7 @@ class MusicRepositoryImpl(
         const val ARTWORK_TAG = "BeatlyArtwork"
         const val MAX_CONCURRENT_SOURCES = 3
         const val SOURCE_TIMEOUT_MS = 9_000L
-        const val RESOLVE_TIMEOUT_MS = 18_000L
+        const val RESOLVE_TIMEOUT_MS = 25_000L
         const val RESOLVE_ATTEMPTS = 3
         const val RESOLVE_BACKOFF_MS = 500L
         const val STREAM_CACHE_TTL_MS = 60L * 60L * 1000L
