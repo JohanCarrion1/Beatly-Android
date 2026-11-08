@@ -198,6 +198,7 @@ private fun sourceStatus(source: TrackSource, jamendoKey: String): String = when
     TrackSource.PIXABAY -> "Sin clave · audio completo"
     TrackSource.UPPBEAT -> "Sin clave · audio completo"
     TrackSource.BANDCAMP -> "Bloqueado por Cloudflare"
+    TrackSource.JIOSAAVN -> "Sin clave · audio completo (resolución automática)"
 }
 
 @Composable

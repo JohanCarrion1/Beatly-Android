@@ -188,7 +188,7 @@ class MusicRepositoryImpl(
 
         val channel = Channel<Track>(Channel.UNLIMITED)
 
-        fun found(label: String, result: Track?) {
+        suspend fun found(label: String, result: Track?) {
             if (result?.audioUrl?.isNotBlank() == true) {
                 Log.d(TAG, label + " resolvió audio completo")
                 runCatching { channel.send(result) }
