@@ -23,5 +23,5 @@
 
     <string name="download_title">Descargar</string>
     <string name="download_internal">Almacenamiento interno</string>
-    <string name="download_local">Carpeta Descargas</string>
+    <string name="download_local">Música del teléfono (con portada)</string>
 </resources>
