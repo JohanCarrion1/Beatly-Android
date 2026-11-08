@@ -121,32 +121,16 @@ fun SearchScreen(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                if (uiState.artists.isNotEmpty()) {
-                    item(key = "artists") {
-                        ArtistSection(
-                            title = "Artistas",
-                            artists = uiState.artists,
-                            onArtistClick = { onArtistClick(it.id) },
-                        )
-                    }
-                }
-
-                if (uiState.albums.isNotEmpty()) {
-                    item(key = "albums") {
-                        AlbumSection(
-                            title = "Álbumes",
-                            albums = uiState.albums,
-                            onAlbumClick = { onAlbumClick(it.id) },
-                        )
-                    }
-                }
-
-                if (uiState.playlists.isNotEmpty()) {
-                    item(key = "playlists") {
-                        PlaylistSection(
-                            title = "Playlists",
-                            playlists = uiState.playlists,
-                            onPlaylistClick = { onPlaylistClick(it.id) },
+                // Como YouTube Music: el artista principal de la búsqueda encabeza la
+                // página, con botones Reproducir/Aleatorio, y sus canciones van PRIMERO.
+                val hero = uiState.heroArtist
+                if (hero != null) {
+                    item(key = "hero-artist") {
+                        ArtistHeroCard(
+                            artist = hero,
+                            onArtistClick = { onArtistClick(hero.id) },
+                            onPlay = viewModel::playArtist,
+                            onShuffle = viewModel::shuffleArtist,
                         )
                     }
                 }
@@ -195,6 +179,37 @@ fun SearchScreen(
                                 strokeWidth = Dimens.IconSm / 4,
                             )
                         }
+                    }
+                }
+
+                val otherArtists = uiState.artists.filter { it.id != hero?.id }
+                if (otherArtists.isNotEmpty()) {
+                    item(key = "artists") {
+                        ArtistSection(
+                            title = "Artistas",
+                            artists = otherArtists,
+                            onArtistClick = { onArtistClick(it.id) },
+                        )
+                    }
+                }
+
+                if (uiState.albums.isNotEmpty()) {
+                    item(key = "albums") {
+                        AlbumSection(
+                            title = "Álbumes",
+                            albums = uiState.albums,
+                            onAlbumClick = { onAlbumClick(it.id) },
+                        )
+                    }
+                }
+
+                if (uiState.playlists.isNotEmpty()) {
+                    item(key = "playlists") {
+                        PlaylistSection(
+                            title = "Playlists",
+                            playlists = uiState.playlists,
+                            onPlaylistClick = { onPlaylistClick(it.id) },
+                        )
                     }
                 }
             }
