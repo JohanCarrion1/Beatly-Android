@@ -9,6 +9,10 @@ import java.text.Normalizer
  * Used both to pick the RIGHT video when upgrading a track to full audio (so a cover or an
  * unrelated video never plays under a song's name) and to deduplicate search results so the same
  * song does not appear several times as "Song", "Song (Official Video)", etc.
+ *
+ * La normalización usa código Kotlin puro, SIN Regex: el motor de regex de Android rechaza
+ * escapes que compilan bien en otros entornos ("p{M}", "{...") y una PatternSyntaxException
+ * aquí crasheaba TODA búsqueda/descarga en el teléfono aunque la app compilase perfecto.
  */
 object TrackMatcher {
 
@@ -89,24 +93,60 @@ object TrackMatcher {
     }
 
     /**
-     * lowercase + diacritics stripped + (...) [...] {...} groups and noise words removed
-     * ("Official Video", "Lyrics", "Topic", "Vevo"...). Distinctive words such as "Live", "Remix",
-     * "Cover" or "Instrumental" are KEPT on purpose: they mark a different recording.
+     * lowercase + diacríticos separados (NFD) y eliminados + grupos (...) [...] {...} fuera +
+     * palabras de ruido ("Official Video", "Lyrics", "Topic", "Vevo"...) removidas. Distintivo
+     * como "Live", "Remix", "Cover" o "Instrumental" se conserva a propósito: marca otra
+     * grabación. Todo SIN Regex (ver comentario de clase).
      */
-    fun normalize(value: String): String {
-        val lowered = Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "")
-        val noBrackets = lowered
-            .replace(Regex("\\([^)]*\\)"), " ")
-            .replace(Regex("\\[[^]]*]"), " ")
-            .replace(Regex("\\{[^}]*}"), " ")
-        return noBrackets.split(Regex("[^a-z0-9]+"))
-            .filter { it.isNotBlank() && it !in NOISE_WORDS }
+    fun normalize(value: String): String =
+        tokenize(stripGroups(Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)))
+            .filter { it !in NOISE_WORDS }
             .joinToString(" ")
+
+    /** Quita el contenido entre paréntesis/corchetes/llaves sin usar Regex. */
+    private fun stripGroups(value: String): String {
+        val out = StringBuilder(value.length)
+        var close: Char? = null
+        for (c in value) {
+            val closing = close
+            when {
+                closing == null -> when (c) {
+                    '(', '[', '{' -> close = when (c) {
+                        '(' -> ')'
+                        '[' -> ']'
+                        else -> '}'
+                    }
+                    else -> out.append(c)
+                }
+                c == closing -> close = null
+                else -> { /* dentro de un grupo: se descarta */ }
+            }
+        }
+        if (close != null) out.append(' ')
+        return out.toString()
+    }
+
+    /** Parte en tokens alfanuméricos (a-z, 0-9), también sin Regex. */
+    private fun tokenize(value: String): List<String> {
+        val tokens = mutableListOf<String>()
+        val current = StringBuilder()
+        for (c in value) {
+            if ((c in 'a'..'z') || (c in '0'..'9')) {
+                current.append(c)
+            } else if (current.isNotEmpty()) {
+                tokens.add(current.toString())
+                current.setLength(0)
+            }
+        }
+        if (current.isNotEmpty()) tokens.add(current.toString())
+        return tokens
     }
 
     private fun tokens(value: String): List<String> =
         normalize(value).split(' ').filter { it.length > 1 }
+
+    /** Diacríticos combinantes del bloque latino (NFD los separa en esta zona). */
+    private val COMBINING_MARKS = '\u0300'..'\u036F'
 
     const val MATCH_OK = 0.7
     const val TITLE_ONLY_OK = 0.85
