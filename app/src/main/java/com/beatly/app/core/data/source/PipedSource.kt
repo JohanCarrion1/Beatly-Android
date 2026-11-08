@@ -203,25 +203,33 @@ class PipedSource(
     private fun thumbnail(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
     companion object {
+        // Instancias públicas oficiales (docs.piped.video, nov 2026). Las instancias mueren
+        // con frecuencia: la lista se actualizó tras verificar que kavin.rocks/adminforge/lunar
+        // ya no respondían, lo que dejaba la fuente muerta y la app "sin cargar".
         const val DEFAULT_INSTANCES =
-            "https://pipedapi.kavin.rocks,https://pipedapi.adminforge.de," +
-                "https://pipedapi.in.projectsegfau.lt,https://api.piped.yt"
+            "https://pipedapi.leptons.xyz,https://pipedapi.nosebs.ru," +
+                "https://piped-api.privacy.com.de,https://pipedapi.drgns.space"
 
         val EXTRA_FALLBACKS = listOf(
-            "https://pipedapi.kavin.rocks",
-            "https://pipedapi.adminforge.de",
-            "https://pipedapi.in.projectsegfau.lt",
-            "https://api.piped.yt",
-            "https://pipedapi.drgns.space",
-            "https://piped-api.lunar.icu",
-            "https://pipedapi.smnz.de",
-            "https://pipedapi.r4fo.com",
             "https://pipedapi.leptons.xyz",
-            "https://pipedapi.colinslegacy.com",
+            "https://pipedapi.nosebs.ru",
+            "https://piped-api.privacy.com.de",
+            "https://pipedapi.drgns.space",
+            "https://pipedapi.kavin.rocks",
+            "https://pipedapi-libre.kavin.rocks",
+            "https://piped.yt".let { "https://api.piped.yt" },
+            "https://pipedapi.adminforge.de",
+            "https://pipedapi.owo.si",
+            "https://pipedapi.ducks.party",
+            "https://piped-api.codespace.cz",
+            "https://pipedapi.reallyaweso.me",
+            "https://api.piped.private.coffee",
+            "https://pipedapi.darkness.services",
+            "https://pipedapi.orangenet.cc",
         )
 
         private const val INSTANCE_TIMEOUT_MS = 6_000L
-        private const val MAX_INSTANCES = 10
+        private const val MAX_INSTANCES = 12
         private const val FILTER = "music_songs"
         private const val MAX_ITEMS = 15
         private const val DEFAULT_TITLE = "Video"
