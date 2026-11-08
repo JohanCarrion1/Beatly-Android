@@ -167,18 +167,15 @@ val networkModule = module {
 
     single<MusicRepository> {
         val prefs = get<UserPreferences>()
+        // Solo fuentes de música "real" y con metadatos limpios (Deezer + YouTube + Audius),
+        // como Spotify/YouTube Music: fuentes de nicho (Archive, Jamendo, ccMixter, Pixabay,
+        // Uppbeat, Bandcamp) metían resultados ajenos al artista buscado.
         val sources = listOf<SearchSource>(
             get<NewPipeSource>(),
             get(named("audiusSource")),
             get(named("pipedSource")),
             get(named("invidiousSource")),
             get(named("deezerSource")),
-            get(named("archiveSource")),
-            get(named("jamendoSource")),
-            get(named("ccmixterSource")),
-            get(named("pixabaySource")),
-            get(named("uppbeatSource")),
-            get(named("bandcampSource")),
         )
         MusicRepositoryImpl(
             sources = sources,
