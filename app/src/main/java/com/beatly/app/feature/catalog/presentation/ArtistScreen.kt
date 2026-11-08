@@ -17,9 +17,13 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -98,6 +102,8 @@ fun ArtistScreen(
                         artist = artist,
                         following = following,
                         onToggleFollow = { following = !following },
+                        onPlay = { viewModel.playAll(state.topTracks) },
+                        onShuffle = { viewModel.shuffleAll(state.topTracks) },
                     )
                 }
 
@@ -205,6 +211,8 @@ private fun ArtistHeader(
     artist: Artist,
     following: Boolean,
     onToggleFollow: () -> Unit,
+    onPlay: () -> Unit = {},
+    onShuffle: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -245,5 +253,19 @@ private fun ArtistHeader(
         }
         Spacer(Modifier.height(Dimens.SpaceMd))
         FollowButton(following = following, onToggle = onToggleFollow)
+        Spacer(Modifier.height(Dimens.SpaceSm))
+        Row {
+            Button(onClick = onPlay) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Spacer(Modifier.width(Dimens.SpaceXs))
+                Text(text = "Reproducir")
+            }
+            Spacer(Modifier.width(Dimens.SpaceSm))
+            OutlinedButton(onClick = onShuffle) {
+                Icon(Icons.Filled.Shuffle, contentDescription = null)
+                Spacer(Modifier.width(Dimens.SpaceXs))
+                Text(text = "Aleatorio")
+            }
+        }
     }
 }
