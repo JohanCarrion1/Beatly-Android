@@ -8,6 +8,7 @@ import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.domain.model.Playlist
 import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.domain.model.Track
+import com.beatly.app.core.domain.repository.CatalogRepository
 import com.beatly.app.core.domain.repository.LikeRepository
 import com.beatly.app.core.domain.repository.MusicRepository
 import com.beatly.app.core.domain.repository.PlaylistRepository
@@ -47,6 +48,7 @@ data class HomeUiState(
 
 class HomeViewModel(
     private val musicRepository: MusicRepository,
+    private val catalogRepository: CatalogRepository,
     private val playerConnection: PlayerConnection,
     private val downloadManager: DownloadManager,
     private val likeRepository: LikeRepository,
@@ -84,7 +86,7 @@ class HomeViewModel(
                     .map { (title, query) ->
                         async {
                             semaphore.withPermit {
-                                HomeSection(title, safeSearch(query))
+                                buildSection(title, query)
                             }
                         }
                     }
@@ -135,6 +137,19 @@ class HomeViewModel(
 
     private suspend fun safeSearch(query: String): List<Track> =
         runCatching { musicRepository.search(query, page = 1) }.getOrDefault(emptyList())
+
+    /**
+     * Las fuentes de audio públicas (Piped/Invidious) mueren con frecuencia y dejan el Inicio en
+     * blanco con "No se pudo cargar". El catálogo de Deezer siempre responde, así que si las
+     * fuentes de audio no traen nada, la sección se llena con Deezer: Inicio NUNCA queda vacío.
+     */
+    private suspend fun buildSection(title: String, query: String): HomeSection {
+        val online = safeSearch(query)
+        if (online.isNotEmpty()) return HomeSection(title, online)
+        val catalog = runCatching { catalogRepository.searchTracks(query, 1) }
+            .getOrDefault(emptyList())
+        return HomeSection(title, catalog)
+    }
 
     private fun greetingForCurrentHour(): String {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
