@@ -8,6 +8,7 @@ import com.beatly.app.core.data.remote.dto.PipedStreamResponse
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.source.SearchSource
+import com.beatly.app.core.domain.util.TrackMatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -64,7 +65,7 @@ class PipedSource(
             .filter { it.isNotBlank() }
             .joinToString(separator = " ")
         if (query.isBlank()) return null
-        val item = bestItem(query, searchItems(query)) ?: return null
+        val item = bestItem(track, searchItems(query)) ?: return null
         val videoId = item.videoId() ?: return null
         return resolveById(videoId)?.copy(
             title = track.title.takeIf { it.isNotBlank() } ?: item.title.orEmpty(),
@@ -107,15 +108,20 @@ class PipedSource(
     private fun PipedSearchItem.videoId(): String? =
         url?.substringAfter("v=", "")?.substringBefore('&')?.takeIf { it.isNotBlank() }
 
-    private fun bestItem(query: String, items: List<PipedSearchItem>): PipedSearchItem? {
-        if (items.isEmpty()) return null
-        val tokens = query.lowercase().split(Regex("\\s+")).filter { it.length > 2 }
-        if (tokens.isEmpty()) return items.first()
-        return items.maxByOrNull { item ->
-            val haystack = "${item.title} ${item.uploaderName}".lowercase()
-            tokens.count { haystack.contains(it) }
-        } ?: items.first()
-    }
+    /**
+     * Only candidates whose title (and artist, when known) really match the wanted song are
+     * accepted; this is what prevents a cover, a remix or an unrelated video from playing under
+     * a song's name.
+     */
+    private fun bestItem(track: Track, items: List<PipedSearchItem>): PipedSearchItem? =
+        items
+            .filter { item ->
+                TrackMatcher.isMatch(track.title, item.title.orEmpty(), track.artist, item.uploaderName.orEmpty())
+            }
+            .maxByOrNull { item ->
+                TrackMatcher.score(track.title, item.title.orEmpty(), track.artist, item.uploaderName.orEmpty()) +
+                    TrackMatcher.durationBonus(track.durationSeconds, item.duration?.toLong())
+            }
 
     /**
      * Prefers progressive `audio/mp4` (plays everywhere in ExoPlayer), then `audio/webm`. Falls

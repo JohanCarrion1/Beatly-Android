@@ -6,6 +6,7 @@ import com.beatly.app.core.data.remote.dto.InvidiousVideo
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.source.SearchSource
+import com.beatly.app.core.domain.util.TrackMatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -60,7 +61,7 @@ class InvidiousSource(
             .filter { it.isNotBlank() }
             .joinToString(separator = " ")
         if (query.isBlank()) return null
-        val item = bestItem(query, searchItems(query, page = 1)) ?: return null
+        val item = bestItem(track, searchItems(query, page = 1)) ?: return null
         val videoId = item.videoId ?: return null
         return resolveById(videoId)?.copy(
             title = track.title.takeIf { it.isNotBlank() } ?: item.title.orEmpty(),
@@ -102,16 +103,20 @@ class InvidiousSource(
         )
     }
 
-    /** Picks the search result whose title/author best overlaps the query tokens. */
-    private fun bestItem(query: String, items: List<InvidiousSearchItem>): InvidiousSearchItem? {
-        if (items.isEmpty()) return null
-        val tokens = query.lowercase().split(Regex("\\s+")).filter { it.length > 2 }
-        if (tokens.isEmpty()) return items.first()
-        return items.maxByOrNull { item ->
-            val haystack = "${item.title} ${item.author}".lowercase()
-            tokens.count { haystack.contains(it) }
-        } ?: items.first()
-    }
+    /**
+     * Only candidates whose title (and artist, when known) really match the wanted song are
+     * accepted; this is what prevents a cover, a remix or an unrelated video from playing under
+     * a song's name.
+     */
+    private fun bestItem(track: Track, items: List<InvidiousSearchItem>): InvidiousSearchItem? =
+        items
+            .filter { item ->
+                TrackMatcher.isMatch(track.title, item.title.orEmpty(), track.artist, item.author.orEmpty())
+            }
+            .maxByOrNull { item ->
+                TrackMatcher.score(track.title, item.title.orEmpty(), track.artist, item.author.orEmpty()) +
+                    TrackMatcher.durationBonus(track.durationSeconds, item.lengthSeconds?.toLong())
+            }
 
     private fun InvidiousVideo.bestAudioUrl(): String? =
         adaptiveFormats
