@@ -64,6 +64,8 @@ class SearchViewModel(
                     artists = emptyList(),
                     albums = emptyList(),
                     playlists = emptyList(),
+                    heroArtist = null,
+                    heroSongs = emptyList(),
                     error = null,
                     page = 1,
                     endReached = false,
@@ -170,6 +172,7 @@ class SearchViewModel(
                         isLoading = false,
                         isLoadingMore = false,
                         tracks = merged,
+                        heroArtist = if (reset) catalog?.artists?.firstOrNull() else state.heroArtist,
                         artists = catalog?.artists ?: state.artists,
                         albums = catalog?.albums ?: state.albums,
                         playlists = catalog?.playlists ?: state.playlists,
@@ -177,6 +180,27 @@ class SearchViewModel(
                         page = page,
                         endReached = results.isEmpty(),
                     )
+                }
+
+                // Como YouTube Music: si la búsqueda corresponde a un artista, se traen TODAS
+                // sus canciones (discografía completa) y se colocan juntas al inicio de la lista.
+                val hero = catalog?.artists?.firstOrNull()
+                if (reset && hero != null) {
+                    viewModelScope.launch {
+                        val songs = runCatching { catalogRepository.artistSongs(hero.id) }
+                            .getOrDefault(emptyList())
+                        if (songs.isEmpty()) return@launch
+                        _uiState.update { state ->
+                            if (state.heroArtist?.id != hero.id) {
+                                state
+                            } else {
+                                state.copy(
+                                    heroSongs = songs,
+                                    tracks = (songs + state.tracks).distinctBy { it.songKey() },
+                                )
+                            }
+                        }
+                    }
                 }
             }
             .onFailure { error ->
@@ -188,6 +212,20 @@ class SearchViewModel(
                     )
                 }
             }
+    }
+
+    /** Reproduce TODAS las canciones del artista encontrado (como YouTube Music). */
+    fun playArtist() {
+        val queue = _uiState.value.heroSongs.ifEmpty { _uiState.value.tracks }
+        if (queue.isEmpty()) return
+        playerConnection.setQueue(queue, 0)
+    }
+
+    /** Igual que el botón "Aleatorio" de YouTube Music: arranca en una canción al azar. */
+    fun shuffleArtist() {
+        val queue = _uiState.value.heroSongs.ifEmpty { _uiState.value.tracks }
+        if (queue.isEmpty()) return
+        playerConnection.setQueue(queue, queue.indices.random())
     }
 
     /**

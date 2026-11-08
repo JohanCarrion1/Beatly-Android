@@ -14,6 +14,8 @@ data class SearchUiState(
     val artists: List<Artist> = emptyList(),
     val albums: List<Album> = emptyList(),
     val playlists: List<CatalogPlaylist> = emptyList(),
+    val heroArtist: Artist? = null,
+    val heroSongs: List<Track> = emptyList(),
     val selectedSources: Set<TrackSource> = emptySet(),
     val error: String? = null,
     val page: Int = 1,
