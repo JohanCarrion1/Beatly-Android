@@ -178,12 +178,11 @@ dependencies {
 
     implementation(libs.androidx.palette)
 
-    // On-device YouTube extraction (search + full-length audio). Pinned to the master commit
-    // used by the official NewPipe app (v0.26.5 is ~2 years old and its YouTube extraction is
-    // broken today, which made playback fall back to 30s Deezer previews). It bundles its own
-    // deps (jsoup, nanojson, rhino, protobuf); do NOT pin org.mozilla:rhino manually (older
-    // 1.7.14 uses SourceVersion and breaks on Android). Requires desugar_jdk_libs_nio below.
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:6cb36e982311dc1c529997bc329013afe75f37d1")
+    // On-device YouTube extraction (search + full-length audio). Use the current stable release;
+    // this project needs source extraction to keep pace with frequent upstream player changes.
+    // The library bundles its own deps; do NOT pin org.mozilla:rhino manually. Requires
+    // desugar_jdk_libs_nio below for Android versions below API 33.
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:0.27.1")
 
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)
