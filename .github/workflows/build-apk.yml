@@ -1,4 +1,4 @@
-name: Beatly - pruebas y APK actualizable
+name: Beatly - pruebas y APK descargable
 
 on:
   push:
@@ -30,7 +30,7 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Verificar secuencia de versiones y protección de firma
+      - name: Verificar secuencia de versiones
         run: python3 -m unittest discover -s scripts -p 'test_*.py' -v
       - name: Pruebas de identidad, audio y cola; compilar y analizar
         run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
@@ -44,16 +44,11 @@ jobs:
           retention-days: 30
 
   apk:
-    name: APK con la firma original
+    name: APK de depuración para descarga
     needs: validate
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      BEATLY_KEYSTORE_BASE64: ${{ secrets.BEATLY_KEYSTORE_BASE64 }}
-      BEATLY_KEYSTORE_PASSWORD: ${{ secrets.BEATLY_KEYSTORE_PASSWORD }}
-      BEATLY_KEY_ALIAS: ${{ secrets.BEATLY_KEY_ALIAS }}
-      BEATLY_KEY_PASSWORD: ${{ secrets.BEATLY_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -64,18 +59,16 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Intentar recuperar la clave antigua una última vez
-        uses: actions/cache/restore@v4
+      - name: Restaurar firma de depuración para mantenerla entre compilaciones
+        uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
-          key: android-debug-keystore-v1
-      - name: Restaurar clave permanente y comprobar certificado original
-        run: python3 ci/prepare_signing.py
+          key: beatly-debug-signing-v1
       - name: Leer versión
         run: python3 scripts/version.py --github-env
-      - name: Compilar APK firmado
+      - name: Compilar APK
         run: ./gradlew :app:assembleDebug --console=plain
-      - name: Verificar firma, paquete y versión antes de publicar
+      - name: Verificar firma, paquete y versión
         run: |
           python3 ci/verify_apk.py app/build/outputs/apk/debug/app-debug.apk
           mkdir -p dist-apk
@@ -88,6 +81,3 @@ jobs:
           path: dist-apk/
           if-no-files-found: error
           retention-days: 90
-      - name: Limpiar copia temporal de firma
-        if: always()
-        run: rm -f "$RUNNER_TEMP/beatly-signing.keystore"

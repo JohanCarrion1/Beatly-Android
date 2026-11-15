@@ -13,38 +13,17 @@ python3 scripts/version.py --bump
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
 
-## Conservar la firma instalada
+## Firma y descarga del APK
 
-El APK de Actions del 8 de noviembre (run 42498590133) usa este certificado:
+Actions compila el APK `debug` con la firma automática de Android y no requiere
+secretos. Guarda el keystore debug en la caché `beatly-debug-signing-v1` para
+reutilizarlo en las siguientes compilaciones.
 
-```text
-6cda3fbaec58aecd2d0d9e5f99a4a94ed1e957b900547739ab52d75e8881fbcf
-```
-
-La clave privada no se puede recuperar del APK. Una caché de GitHub puede
-desaparecer; no debe ser el único respaldo del archivo de firma.
-
-Guardar el **keystore original** como secretos del repositorio en Settings →
-Secrets and variables → Actions:
-
-- `BEATLY_KEYSTORE_BASE64`: el archivo original codificado como Base64.
-- `BEATLY_KEYSTORE_PASSWORD`: contraseña del archivo.
-- `BEATLY_KEY_ALIAS`: alias de la clave.
-- `BEATLY_KEY_PASSWORD`: contraseña de la clave (opcional si coincide).
-
-Para el keystore debug antiguo, el alias suele ser `androiddebugkey` y ambas
-contraseñas `android`. Confirmarlo con el propietario del respaldo.
-Conservar también una copia privada permanente fuera de la caché de Actions.
-No subir keystores ni contraseñas al repositorio.
-
-Actions intenta restaurar la caché antigua por compatibilidad, pero solo
-publica si la firma coincide con `ci/signing.sha256`. Si falta la clave o es
-otra, la validación del código sigue disponible y la publicación del APK se
-detiene. No genera silenciosamente una firma nueva.
-
-Si el teléfono tiene una versión anterior con otro certificado, hace falta
-la clave de **esa instalación** para actualizarla conservando sus datos.
-El código no puede eliminar esta condición de Android.
+La primera instalación de este APK puede requerir desinstalar una versión
+firmada con una clave anterior. Android no permite actualizar entre firmas
+distintas. Si GitHub elimina la caché, la próxima compilación generará una
+firma nueva y también requerirá reinstalación. El APK de depuración sirve para
+instalación directa y pruebas; no es una publicación de Play Store.
 
 ## Reproducción y verificación
 
