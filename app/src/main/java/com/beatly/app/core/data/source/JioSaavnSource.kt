@@ -60,12 +60,12 @@ class JioSaavnSource(
         Log.d(TAG, "JioSaavn audio completo para: " + best.title)
         return Track(
             id = track.id,
-            title = track.title.ifBlank { best.title },
-            artist = track.artist.ifBlank { best.artist },
+            title = best.title,
+            artist = best.artist,
             audioUrl = url,
             source = TrackSource.JIOSAAVN,
             artworkUrl = track.artworkUrl,
-            durationSeconds = track.durationSeconds ?: best.duration,
+            durationSeconds = best.duration,
             previewOnly = false,
         )
     }
@@ -118,9 +118,7 @@ class JioSaavnSource(
     }
 
     /**
-     * Strict pass first (title + artist via TrackMatcher), then the duration pass: a candidate
-     * with the same title and nearly the same length is the same recording (Deezer knows the
-     * exact duration). No regex anywhere: Android's ICU regex engine rejects JVM patterns.
+     * Require the same title, artist and recording variant. Duration only ranks valid matches.
      */
     private fun bestSong(track: Track, songs: List<JioSong>): JioSong? {
         val strict = songs
@@ -129,16 +127,7 @@ class JioSaavnSource(
                 TrackMatcher.score(track.title, it.title, track.artist, it.artist) +
                     TrackMatcher.durationBonus(track.durationSeconds, it.duration?.toLong())
             }
-        if (strict != null) return strict
-        return songs
-            .filter {
-                TrackMatcher.titleScore(track.title, it.title) >= 0.6 &&
-                    TrackMatcher.durationBonus(track.durationSeconds, it.duration?.toLong()) > 0.0
-            }
-            .maxByOrNull {
-                TrackMatcher.titleScore(track.title, it.title) +
-                    TrackMatcher.durationBonus(track.durationSeconds, it.duration?.toLong())
-            }
+        return strict
     }
 
     /** JioSaavn encrypts the CDN url with fixed DES ("38346591"), ECB/PKCS5. */

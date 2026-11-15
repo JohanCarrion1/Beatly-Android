@@ -6,8 +6,8 @@ interface MusicRepository {
     suspend fun search(query: String, page: Int = 1): List<Track>
 
     /**
-     * Upgrades a metadata-only [Track] (e.g. Deezer) to a full-length stream via Audius/Invidious.
-     * Returns the original track when no upgrade is available.
+     * Resolve full audio for this recording, retaining its catalogue identity.
+     * forceRefresh discards an expired/failed stream. An unavailable track has an empty audioUrl.
      */
-    suspend fun resolvePlayable(track: Track): Track
+    suspend fun resolvePlayable(track: Track, forceRefresh: Boolean = false): Track
 }

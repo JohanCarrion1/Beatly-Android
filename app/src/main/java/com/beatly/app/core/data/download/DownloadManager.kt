@@ -121,7 +121,7 @@ class DownloadManager(
 
     private suspend fun resolvePlayable(track: Track): Track {
         if (track.audioUrl.isNotBlank() && !track.previewOnly) return track
-        return runCatching { musicRepository.resolvePlayable(track) }.getOrDefault(track)
+        return musicRepository.resolvePlayable(track)
     }
 
     /** Downloads into the app-private folder, playable offline only from inside Beatly. */

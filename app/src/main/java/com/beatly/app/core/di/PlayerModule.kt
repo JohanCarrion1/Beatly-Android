@@ -7,6 +7,6 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val playerModule = module {
-    single { PlayerConnection(androidContext(), get(), get()) }
+    single { PlayerConnection(androidContext(), get()) }
     viewModel { PlayerViewModel(get(), get(), get(), get()) }
 }

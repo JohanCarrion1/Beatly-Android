@@ -6,17 +6,37 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.core.net.toUri
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.beatly.app.MainActivity
 import com.beatly.app.core.common.NetworkConstants
+import com.beatly.app.core.domain.repository.MusicRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.koin.android.ext.android.inject
+import java.io.IOException
 
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private val musicRepository: MusicRepository by inject()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val refreshed = mutableSetOf<String>()
+    private var refreshJob: Job? = null
+    private var playbackGeneration = 0L
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
 
@@ -36,7 +56,20 @@ class PlaybackService : MediaSessionService() {
             .setReadTimeoutMs(15_000)
 
         val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        val resolvingFactory = ResolvingDataSource.Factory(dataSourceFactory) { spec ->
+            val track = PlaybackRequest.decode(spec.uri.toString())
+            if (track == null) {
+                spec
+            } else {
+                // Media3 invokes this on its loading thread, never the UI thread.
+                val playable = runBlocking { musicRepository.resolvePlayable(track) }
+                if (playable.audioUrl.isBlank() || playable.previewOnly) {
+                    throw IOException("No hay audio completo verificado para " + track.artist + " — " + track.title)
+                }
+                spec.withUri(playable.audioUrl.toUri())
+            }
+        }
+        val mediaSourceFactory = DefaultMediaSourceFactory(resolvingFactory)
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -56,6 +89,34 @@ class PlaybackService : MediaSessionService() {
             )
             .build()
 
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                playbackGeneration++
+                refreshJob?.cancel()
+                refreshed.clear()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                if (error.errorCode !in setOf(
+                        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                    )) return
+                val item = player.currentMediaItem ?: return
+                val track = item.localConfiguration?.uri?.toString()?.let(PlaybackRequest::decode) ?: return
+                if (!refreshed.add(track.id)) return
+                val position = player.currentPosition
+                val generation = playbackGeneration
+                refreshJob = scope.launch {
+                    val playable = musicRepository.resolvePlayable(track, forceRefresh = true)
+                    if (playbackGeneration != generation || player.currentMediaItem?.mediaId != track.id ||
+                        playable.audioUrl.isBlank()) return@launch
+                    player.seekTo(position)
+                    player.prepare()
+                }
+            }
+        })
+
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent())
             .build()
@@ -72,6 +133,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        scope.cancel()
         mediaSession?.run {
             player.release()
             release()

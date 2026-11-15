@@ -4,10 +4,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.util.Log
 import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -15,14 +13,10 @@ import androidx.media3.session.SessionToken
 import com.beatly.app.core.data.preferences.RecentTrack
 import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.domain.model.Track
-import com.beatly.app.core.domain.repository.MusicRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,8 +25,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -41,7 +33,6 @@ import kotlinx.serialization.json.Json
 class PlayerConnection(
     private val context: Context,
     private val userPreferences: UserPreferences,
-    private val musicRepository: MusicRepository,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -50,7 +41,6 @@ class PlayerConnection(
 
     private var controller: MediaController? = null
     private var positionJob: Job? = null
-    private var autoSkipJob: Job? = null
     private var connecting = false
     private var pendingAction: ((MediaController) -> Unit)? = null
     private var lastQueueSignature: String? = null
@@ -62,28 +52,15 @@ class PlayerConnection(
             syncState(player)
         }
 
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            _state.update { it.copy(errorMessage = null) }
+            mediaItem?.mediaId?.let(knownTracks::get)?.let(::rememberRecent)
+        }
+
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "Error de reproducción: ${error.errorCodeName} - ${error.message}", error)
             _state.update { it.copy(errorMessage = PLAYBACK_ERROR_MESSAGE) }
-            scheduleAutoSkip()
-        }
-    }
 
-    /**
-     * When a track cannot be played (bad/empty URL, HTTP error, codec issue...) we show a short
-     * message and jump to the next item so playback never gets stuck at 0:00 forever.
-     */
-    private fun scheduleAutoSkip() {
-        val mediaController = controller ?: return
-        autoSkipJob?.cancel()
-        autoSkipJob = scope.launch {
-            delay(AUTO_SKIP_DELAY_MS)
-            _state.update { it.copy(errorMessage = null) }
-            if (mediaController.hasNextMediaItem()) {
-                mediaController.seekToNextMediaItem()
-                mediaController.prepare()
-                mediaController.play()
-            }
         }
     }
 
@@ -138,7 +115,7 @@ class PlayerConnection(
     }
 
     fun playTrack(track: Track, queue: List<Track> = listOf(track)) {
-        val source = queue.ifEmpty { listOf(track) }
+        val source = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
         withController { mediaController ->
             setQueueInternal(mediaController, source, source.indexOfFirst { it.id == track.id })
         }
@@ -153,78 +130,18 @@ class PlayerConnection(
 
     fun addToQueue(track: Track) {
         withController { mediaController ->
-            scope.launch {
-                val resolved = resolveIfNeeded(track, Semaphore(1))
-                registerTracks(listOf(resolved))
-                mediaController.addMediaItem(resolved.toMediaItem())
-            }
+            registerTracks(listOf(track))
+            mediaController.addMediaItem(track.toMediaItem())
         }
     }
 
-    /**
-     * The user taps Play and audio starts as soon as the *tapped* track is resolved; the rest of
-     * the queue is handed to the player immediately and upgraded in the background. This avoids a
-     * long silent wait while every item of a 20-track queue is looked up.
-     */
+    /** Queue stable descriptors immediately; Media3 resolves each song when it actually loads. */
     private fun setQueueInternal(mediaController: MediaController, tracks: List<Track>, startIndex: Int) {
-        autoSkipJob?.cancel()
         _state.update { it.copy(errorMessage = null) }
-        Log.d(TAG, "Play solicitado: ${tracks.getOrNull(startIndex)?.title} - ${tracks.getOrNull(startIndex)?.artist}")
-        scope.launch {
-            val index = startIndex.coerceIn(0, tracks.size - 1)
-            val start = resolveIfNeeded(tracks[index], Semaphore(1))
-            val items = tracks.toMutableList().apply { this[index] = start }
-            registerTracks(items)
-
-            mediaController.setMediaItems(items.map { it.toMediaItem() }, index, 0L)
-            mediaController.prepare()
-            mediaController.play()
-            start.takeIf { it.audioUrl.isNotBlank() }?.let(::rememberRecent)
-
-            resolveQueueInBackground(mediaController, items, index)
-        }
-    }
-
-    /** Resolves the remaining queue items and swaps them in as each one becomes playable. */
-    private fun resolveQueueInBackground(mediaController: MediaController, tracks: List<Track>, skipIndex: Int) {
-        scope.launch {
-            val semaphore = Semaphore(RESOLVE_CONCURRENCY)
-            coroutineScope {
-                tracks.mapIndexed { index, track ->
-                    async {
-                        if (index == skipIndex) return@async
-                        val resolved = resolveIfNeeded(track, semaphore)
-                        if (resolved.audioUrl.isBlank()) return@async
-                        knownTracks[resolved.id] = resolved
-                        // Guard against the queue having changed under us (reorder/remove).
-                        if (index < mediaController.mediaItemCount &&
-                            mediaController.getMediaItemAt(index).mediaId == resolved.id
-                        ) {
-                            runCatching { mediaController.replaceMediaItem(index, resolved.toMediaItem()) }
-                        }
-                    }
-                }.awaitAll()
-            }
-        }
-    }
-
-    private suspend fun resolveIfNeeded(track: Track, semaphore: Semaphore): Track {
-        if (track.localUri?.isNotBlank() == true) return track
-        if (track.audioUrl.isNotBlank() && !track.previewOnly) return track
-
-        return semaphore.withPermit {
-            val resolved = runCatching { musicRepository.resolvePlayable(track) }.getOrDefault(track)
-            Log.d(
-                TAG,
-                "queue resolve \"${track.artist} - ${track.title}\": " +
-                    "${track.audioUrl.ifBlank { "<sin url>" }} -> " +
-                    "${resolved.audioUrl.ifBlank { "<sin url>" }} (${resolved.source})",
-            )
-            if (resolved.audioUrl.isBlank()) {
-                Log.w(TAG, "¡ATENCIÓN! \"${track.title}\" se queda sin URL de audio")
-            }
-            resolved
-        }
+        registerTracks(tracks)
+        mediaController.setMediaItems(tracks.map { it.toMediaItem() }, startIndex.coerceIn(0, tracks.lastIndex), 0L)
+        mediaController.prepare()
+        mediaController.play()
     }
 
     private fun registerTracks(tracks: List<Track>) {
@@ -237,7 +154,12 @@ class PlayerConnection(
 
     fun playPause() {
         val mediaController = controller ?: return
-        if (mediaController.isPlaying) mediaController.pause() else mediaController.play()
+        if (mediaController.isPlaying) {
+            mediaController.pause()
+        } else {
+            if (mediaController.playerError != null) mediaController.prepare()
+            mediaController.play()
+        }
     }
 
     fun next() {
@@ -320,6 +242,7 @@ class PlayerConnection(
                 artist = metadata?.artist?.toString(),
                 artworkUrl = metadata?.artworkUri?.toString(),
                 currentTrack = mediaItem?.mediaId?.let(knownTracks::get),
+                errorMessage = if (player.isPlaying) null else it.errorMessage,
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
@@ -366,6 +289,7 @@ class PlayerConnection(
                 artist = metadata.artist?.toString().orEmpty(),
                 uri = uri,
                 artwork = metadata.artworkUri?.toString(),
+                track = knownTracks[item.mediaId] ?: PlaybackRequest.decode(uri),
             )
         }
         if (items.isEmpty()) return
@@ -394,21 +318,13 @@ class PlayerConnection(
             }.getOrNull() ?: return@launch
             if (persisted.items.isEmpty() || mediaController.mediaItemCount > 0) return@launch
 
-            val items = persisted.items.map { track ->
-                MediaItem.Builder()
-                    .setMediaId(track.id)
-                    .setUri(track.uri)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(track.title)
-                            .setArtist(track.artist)
-                            .apply {
-                                track.artwork?.takeIf { it.isNotBlank() }?.let { setArtworkUri(it.toUri()) }
-                            }
-                            .build(),
-                    )
-                    .build()
+            val restored = persisted.items.map { row ->
+                row.track ?: PlaybackRequest.decode(row.uri) ?: PlaybackRequest.restoreLegacy(
+                    row.id, row.title, row.artist, row.uri, row.artwork,
+                )
             }
+            registerTracks(restored)
+            val items = restored.map { it.toMediaItem() }
             val startIndex = persisted.index.coerceIn(0, items.size - 1)
             mediaController.setMediaItems(items, startIndex, 0L)
             mediaController.prepare()
@@ -418,6 +334,7 @@ class PlayerConnection(
     private fun syncPosition(player: Player) {
         _state.update {
             it.copy(
+                errorMessage = if (player.isPlaying) null else it.errorMessage,
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
@@ -433,9 +350,7 @@ class PlayerConnection(
     private companion object {
         const val TAG = "BeatlyPlayer"
         const val POSITION_INTERVAL_MS = 500L
-        const val RESOLVE_CONCURRENCY = 2
-        const val AUTO_SKIP_DELAY_MS = 3_000L
-        const val PLAYBACK_ERROR_MESSAGE = "No se pudo reproducir. Intenta con otra canción"
+        const val PLAYBACK_ERROR_MESSAGE = "No se encontró audio disponible de esta canción y artista. Toca reproducir para reintentar."
     }
 }
 
@@ -452,6 +367,7 @@ private data class PersistedTrack(
     val artist: String,
     val uri: String,
     val artwork: String? = null,
+    val track: Track? = null,
 )
 
 @Serializable

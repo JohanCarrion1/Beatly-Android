@@ -27,6 +27,8 @@ fun TrackEntity.toDomain(): Track = Track(
     source = source,
     artworkUrl = artworkUrl,
     durationSeconds = durationSeconds,
+    // Older saved catalogue rows did not persist previewOnly.
+    previewOnly = source == com.beatly.app.core.domain.model.TrackSource.DEEZER,
 )
 
 fun PlaylistEntity.toDomain(): Playlist = Playlist(

@@ -17,16 +17,22 @@ val env = Properties().apply {
 fun envValue(key: String, fallback: String = ""): String =
     env.getProperty(key) ?: System.getenv(key) ?: fallback
 
+val beatlyVersion = Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
+}
+val beatlySigningPath = System.getenv("BEATLY_KEYSTORE_PATH").orEmpty()
+
 android {
     namespace = "com.beatly.app"
     compileSdk = 35
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.beatly.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.1.0"
+        versionCode = beatlyVersion.getProperty("versionCode").toInt()
+        versionName = beatlyVersion.getProperty("versionName")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -67,13 +73,26 @@ android {
         )
     }
 
+    if (beatlySigningPath.isNotBlank()) {
+        signingConfigs {
+            create("permanent") {
+                storeFile = file(beatlySigningPath)
+                storePassword = System.getenv("BEATLY_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("BEATLY_KEY_ALIAS")
+                keyPassword = System.getenv("BEATLY_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
+            if (beatlySigningPath.isNotBlank()) signingConfig = signingConfigs.getByName("permanent")
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (beatlySigningPath.isNotBlank()) signingConfig = signingConfigs.getByName("permanent")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -113,6 +132,9 @@ ksp {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // NewPipe Extractor master uses java.nio APIs that do not exist on Android below API 33.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
