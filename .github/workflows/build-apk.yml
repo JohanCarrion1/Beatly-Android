@@ -64,6 +64,28 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: beatly-debug-signing-v1
+      - name: Crear firma debug si aún no existe
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.android"
+          if [ ! -s "$HOME/.android/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$HOME/.android/debug.keystore" \
+              -storetype JKS \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          {
+            echo "BEATLY_KEYSTORE_PATH=$HOME/.android/debug.keystore"
+            echo "BEATLY_KEYSTORE_PASSWORD=android"
+            echo "BEATLY_KEY_ALIAS=androiddebugkey"
+            echo "BEATLY_KEY_PASSWORD=android"
+          } >> "$GITHUB_ENV"
       - name: Leer versión
         run: python3 scripts/version.py --github-env
       - name: Compilar APK
