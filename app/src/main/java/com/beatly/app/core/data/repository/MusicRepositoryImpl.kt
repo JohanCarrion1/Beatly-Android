@@ -52,12 +52,19 @@ class MusicRepositoryImpl(
                 }
             }.awaitAll().flatten()
         }
-        return results.filter { it.title.isNotBlank() }
-            .groupBy { TrackMatcher.dedupeKey(it.title, it.artist) }
-            .values.map { duplicates ->
-                duplicates.minWith(compareBy<Track> { it.source.searchPriority }.thenByDescending { it.popularity ?: 0 })
+        // Prefer the cleanest catalog result per song without comparing popularity counters
+        // supplied by unrelated providers. Keep this dedupe path independent of numeric types.
+        val bySong = LinkedHashMap<String, Track>()
+        results.asSequence()
+            .filter { it.title.isNotBlank() }
+            .sortedBy { it.source.searchPriority }
+            .forEach { track ->
+                runCatching {
+                    val key = TrackMatcher.dedupeKey(track.title, track.artist)
+                    if (key !in bySong) bySong[key] = track
+                }
             }
-            .sortedWith(compareByDescending<Track> { it.popularity ?: 0 }.thenBy { it.source.searchPriority })
+        return bySong.values.toList()
     }
 
     override suspend fun resolvePlayable(

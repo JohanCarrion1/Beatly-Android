@@ -1,10 +1,9 @@
 package com.beatly.app.core.navigation
 
 import android.widget.Toast
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
@@ -19,12 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -33,7 +27,6 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.beatly.app.core.designsystem.Background
-import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.component.CreatePlaylistDialog
 import com.beatly.app.feature.catalog.presentation.AlbumScreen
 import com.beatly.app.feature.catalog.presentation.ArtistScreen
@@ -41,16 +34,13 @@ import com.beatly.app.feature.catalog.presentation.CatalogPlaylistScreen
 import com.beatly.app.feature.home.presentation.HomeScreen
 import com.beatly.app.feature.library.presentation.LibraryScreen
 import com.beatly.app.feature.library.presentation.PlaylistDetailScreen
-import com.beatly.app.feature.player.presentation.FloatingMiniPlayer
-import com.beatly.app.feature.player.presentation.FloatingMiniPlayerHeight
-import com.beatly.app.feature.player.presentation.FloatingMiniPlayerWidth
+import com.beatly.app.feature.player.presentation.MiniPlayer
 import com.beatly.app.feature.player.presentation.PlayerScreen
 import com.beatly.app.feature.player.presentation.PlayerViewModel
 import com.beatly.app.feature.player.presentation.QueueScreen
 import com.beatly.app.feature.profile.presentation.ProfileViewModel
 import com.beatly.app.feature.search.presentation.SearchScreen
 import com.beatly.app.feature.settings.presentation.SettingsScreen
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
@@ -83,26 +73,6 @@ fun MainScreen(modifier: Modifier = Modifier) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var showCreatePlaylist by remember { mutableStateOf(false) }
-
-    var containerSize by remember { mutableStateOf(IntSize.Zero) }
-    var miniOffset by remember { mutableStateOf(Offset.Zero) }
-    var miniOffsetInitialized by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
-    val miniWidthPx = with(density) { FloatingMiniPlayerWidth.toPx() }
-    val miniHeightPx = with(density) { FloatingMiniPlayerHeight.toPx() }
-    val miniMarginPx = with(density) { Dimens.SpaceMd.toPx() }
-    val bottomBarPx = with(density) { Dimens.BottomBarHeight.toPx() }
-
-    LaunchedEffect(containerSize) {
-        if (!miniOffsetInitialized && containerSize.width > 0 && containerSize.height > 0) {
-            miniOffset = Offset(
-                x = (containerSize.width - miniWidthPx - miniMarginPx).coerceAtLeast(0f),
-                y = (containerSize.height - bottomBarPx - miniHeightPx - miniMarginPx)
-                    .coerceAtLeast(0f),
-            )
-            miniOffsetInitialized = true
-        }
-    }
 
     val audioConnectivity by playerViewModel.audioConnectivity.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -144,21 +114,27 @@ fun MainScreen(modifier: Modifier = Modifier) {
             )
         },
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .onSizeChanged { containerSize = it },
-        ) {
         Scaffold(
             modifier = modifier.fillMaxSize(),
             containerColor = Background,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (showPlayerBars) {
-                    BeatlyBottomBar(
-                        navController = navController,
-                        onCreateClick = { showCreatePlaylist = true },
-                    )
+                    Column {
+                        MiniPlayer(
+                            state = playerState,
+                            onPlayPause = playerViewModel::playPause,
+                            onClick = {
+                                navController.navigate(BeatlyDestinations.PLAYER) {
+                                    launchSingleTop = true
+                                }
+                            },
+                        )
+                        BeatlyBottomBar(
+                            navController = navController,
+                            onCreateClick = { showCreatePlaylist = true },
+                        )
+                    }
                 }
             },
         ) { innerPadding ->
@@ -284,29 +260,6 @@ fun MainScreen(modifier: Modifier = Modifier) {
             }
         }
 
-            if (playerState.hasCurrent && miniOffsetInitialized) {
-                FloatingMiniPlayer(
-                    state = playerState,
-                    onPlayPause = playerViewModel::playPause,
-                    onClick = {
-                        navController.navigate(BeatlyDestinations.PLAYER) {
-                            launchSingleTop = true
-                        }
-                    },
-                    onDrag = { delta ->
-                        val maxX = (containerSize.width - miniWidthPx).coerceAtLeast(0f)
-                        val maxY = (containerSize.height - miniHeightPx).coerceAtLeast(0f)
-                        miniOffset = Offset(
-                            x = (miniOffset.x + delta.x).coerceIn(0f, maxX),
-                            y = (miniOffset.y + delta.y).coerceIn(0f, maxY),
-                        )
-                    },
-                    modifier = Modifier.offset {
-                        IntOffset(miniOffset.x.roundToInt(), miniOffset.y.roundToInt())
-                    },
-                )
-            }
-        }
     }
 
     if (showCreatePlaylist) {

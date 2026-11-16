@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -30,11 +31,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.Primary
 import com.beatly.app.core.designsystem.component.EmptyState
 import com.beatly.app.core.designsystem.component.HomeTopRow
+import com.beatly.app.core.designsystem.component.UserAvatar
 import com.beatly.app.core.domain.model.Track
 import org.koin.androidx.compose.koinViewModel
 
@@ -76,6 +81,7 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
+    val likedTracks by viewModel.likedTracks.collectAsStateWithLifecycle()
     var selectedFilter by rememberSaveable { mutableStateOf(FILTER_ALL) }
 
     Column(
@@ -84,6 +90,27 @@ fun HomeScreen(
             .windowInsetsPadding(WindowInsets.statusBars)
             .padding(top = Dimens.SpaceXs),
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.foundation.Image(
+                painter = painterResource(com.beatly.app.R.mipmap.ic_launcher),
+                contentDescription = "Beatly",
+                modifier = Modifier.size(34.dp),
+            )
+            Text(
+                text = "Beatly",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(start = Dimens.SpaceSm).weight(1f),
+            )
+            UserAvatar(name = userName, photoUrl = photoUrl, onClick = onOpenProfile)
+        }
+
         HomeTopRow(
             userName = userName,
             onProfileClick = onOpenProfile,
@@ -91,6 +118,7 @@ fun HomeScreen(
             selected = selectedFilter,
             onSelect = { selectedFilter = it },
             photoUrl = photoUrl,
+            showProfile = false,
         )
 
         Box(modifier = Modifier.weight(1f)) {
@@ -132,6 +160,7 @@ fun HomeScreen(
                 else -> HomeContent(
                     uiState = uiState,
                     recentTracks = recentTracks,
+                    likedTracks = likedTracks,
                     onGenreClick = onGenreClick,
                     viewModel = viewModel,
                 )
@@ -144,6 +173,7 @@ fun HomeScreen(
 private fun HomeContent(
     uiState: HomeUiState,
     recentTracks: List<Track>,
+    likedTracks: List<Track>,
     onGenreClick: (String) -> Unit,
     viewModel: HomeViewModel,
 ) {
@@ -154,23 +184,38 @@ private fun HomeContent(
         contentPadding = PaddingValues(bottom = Dimens.SpaceLg),
         verticalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
     ) {
-        item {
-            Text(
-                text = uiState.greeting.ifBlank { "Inicio" },
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(
-                    horizontal = Dimens.SpaceMd,
-                    vertical = Dimens.SpaceSm,
-                ),
-            )
-        }
-
         if (quickAccess.isNotEmpty()) {
             item {
-                QuickAccessGrid(
-                    tracks = quickAccess,
-                    onClick = { track -> viewModel.play(track, quickAccess) },
+                Column {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.SpaceMd),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Selección rápida",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { viewModel.playAll(quickAccess) }) {
+                            Text("Reproducir todo", color = Primary)
+                        }
+                    }
+                    QuickAccessGrid(
+                        tracks = quickAccess,
+                        onClick = { track -> viewModel.play(track, quickAccess) },
+                    )
+                }
+            }
+        }
+
+        if (likedTracks.isNotEmpty()) {
+            item(key = "liked-tracks") {
+                HomeTracksSection(
+                    title = "Favoritos olvidados",
+                    tracks = likedTracks.take(MAX_MIX_TRACKS),
+                    onTrackClick = { track -> viewModel.play(track, likedTracks) },
                 )
             }
         }
@@ -178,7 +223,7 @@ private fun HomeContent(
         if (recentTracks.isNotEmpty()) {
             item(key = "recent-mix") {
                 HomeTracksSection(
-                    title = "Tus mixes más escuchados",
+                    title = "Escuchado recientemente",
                     tracks = recentTracks.take(MAX_MIX_TRACKS),
                     onTrackClick = { track ->
                         viewModel.play(track, recentTracks.take(MAX_MIX_TRACKS))
