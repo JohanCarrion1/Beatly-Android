@@ -9,5 +9,9 @@ interface MusicRepository {
      * Resolve full audio for this recording, retaining its catalogue identity.
      * forceRefresh discards an expired/failed stream. An unavailable track has an empty audioUrl.
      */
-    suspend fun resolvePlayable(track: Track, forceRefresh: Boolean = false): Track
+    suspend fun resolvePlayable(
+        track: Track,
+        forceRefresh: Boolean = false,
+        excludedAudioUrls: Set<String> = emptySet(),
+    ): Track
 }

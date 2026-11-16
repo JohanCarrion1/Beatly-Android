@@ -60,7 +60,11 @@ class MusicRepositoryImpl(
             .sortedWith(compareByDescending<Track> { it.popularity ?: 0 }.thenBy { it.source.searchPriority })
     }
 
-    override suspend fun resolvePlayable(track: Track, forceRefresh: Boolean): Track {
+    override suspend fun resolvePlayable(
+        track: Track,
+        forceRefresh: Boolean,
+        excludedAudioUrls: Set<String>,
+    ): Track {
         if (!track.localUri.isNullOrBlank()) return track
         if (forceRefresh) streams.remove(track.id)
         streams[track.id]?.let {
@@ -102,7 +106,9 @@ class MusicRepositoryImpl(
                 }
             }
         }
-        val playable = withTimeoutOrNull(30_000L) { resolver.resolve(track, direct, search) }
+        val playable = withTimeoutOrNull(30_000L) {
+            resolver.resolve(track, direct, search, excludedAudioUrls)
+        }
             ?: return track.copy(audioUrl = "", previewOnly = false)
         // Signed media URLs are transient. Persist catalogue descriptors, not these URLs.
         streams[track.id] = CachedStream(playable, System.currentTimeMillis() + 5 * 60_000L)

@@ -15,13 +15,15 @@ class PlayableResolver(
         wanted: Track,
         direct: List<suspend () -> Track?>,
         search: List<suspend () -> Track?>,
-    ): Track? =
-        race(wanted, direct, exactId = true) ?: race(wanted, search, exactId = false)
+        excludedAudioUrls: Set<String> = emptySet(),
+    ): Track? = race(wanted, direct, exactId = true, excludedAudioUrls = excludedAudioUrls)
+        ?: race(wanted, search, exactId = false, excludedAudioUrls = excludedAudioUrls)
 
     private suspend fun race(
         wanted: Track,
         providers: List<suspend () -> Track?>,
         exactId: Boolean,
+        excludedAudioUrls: Set<String>,
     ): Track? = coroutineScope {
         if (providers.isEmpty()) return@coroutineScope null
         val results = Channel<Track?>(Channel.UNLIMITED)
@@ -35,7 +37,8 @@ class PlayableResolver(
                                 TrackMatcher.durationMatches(wanted.durationSeconds, candidate.durationSeconds)
                             )
                         candidate.takeIf {
-                            matches && !it.previewOnly && it.audioUrl.isNotBlank() && verify(it)
+                            matches && !it.previewOnly && it.audioUrl.isNotBlank() &&
+                                it.audioUrl !in excludedAudioUrls && verify(it)
                         }
                     }
                 }

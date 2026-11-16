@@ -41,6 +41,16 @@ class PlayableResolverTest {
         assertEquals("https://working", result?.audioUrl)
     }
 
+    @Test fun playbackRetrySkipsTheStreamThatJustFailed() = runTest {
+        val result = PlayableResolver({ true }).resolve(
+            wanted,
+            direct = listOf({ candidate(url = "https://failed") }),
+            search = listOf({ candidate(url = "https://alternate") }),
+            excludedAudioUrls = setOf("https://failed"),
+        )
+        assertEquals("https://alternate", result?.audioUrl)
+    }
+
     @Test fun exactSourceIdIsUsedBeforeSearchingAnotherUpload() = runTest {
         var searched = false
         val result = PlayableResolver({ true }).resolve(wanted, listOf({ candidate() }), listOf({

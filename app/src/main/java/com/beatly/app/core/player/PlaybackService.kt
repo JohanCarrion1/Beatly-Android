@@ -26,13 +26,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.koin.android.ext.android.inject
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private val musicRepository: MusicRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val refreshed = mutableSetOf<String>()
+    private val resolvedUrls = ConcurrentHashMap<String, String>()
+    private val retryCounts = ConcurrentHashMap<String, Int>()
     private var refreshJob: Job? = null
     private var playbackGeneration = 0L
 
@@ -66,6 +68,7 @@ class PlaybackService : MediaSessionService() {
                 if (playable.audioUrl.isBlank() || playable.previewOnly) {
                     throw IOException("No hay audio completo verificado para " + track.artist + " — " + track.title)
                 }
+                resolvedUrls[track.id] = playable.audioUrl
                 spec.withUri(playable.audioUrl.toUri())
             }
         }
@@ -93,22 +96,27 @@ class PlaybackService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                 playbackGeneration++
                 refreshJob?.cancel()
-                refreshed.clear()
+                retryCounts.clear()
+                resolvedUrls.clear()
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (error.errorCode !in setOf(
-                        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
-                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
-                        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
-                    )) return
+                if (!error.isRecoverableAudioError()) return
                 val item = player.currentMediaItem ?: return
                 val track = item.localConfiguration?.uri?.toString()?.let(PlaybackRequest::decode) ?: return
-                if (!refreshed.add(track.id)) return
+                val attempt = retryCounts.merge(track.id, 1, Int::plus) ?: return
+                if (attempt > MAX_ALTERNATE_STREAMS) return
+                val failedUrl = resolvedUrls.remove(track.id)
+                val excluded = failedUrl?.let(::setOf).orEmpty()
+                LogPlayback.retry(track, error, attempt)
                 val position = player.currentPosition
                 val generation = playbackGeneration
                 refreshJob = scope.launch {
-                    val playable = musicRepository.resolvePlayable(track, forceRefresh = true)
+                    val playable = musicRepository.resolvePlayable(
+                        track,
+                        forceRefresh = true,
+                        excludedAudioUrls = excluded,
+                    )
                     if (playbackGeneration != generation || player.currentMediaItem?.mediaId != track.id ||
                         playable.audioUrl.isBlank()) return@launch
                     player.seekTo(position)
@@ -152,5 +160,26 @@ class PlaybackService : MediaSessionService() {
             intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+    }
+
+    private fun PlaybackException.isRecoverableAudioError(): Boolean =
+        errorCodeName.startsWith("ERROR_CODE_IO_") ||
+            errorCodeName.startsWith("ERROR_CODE_PARSING_") || errorCode in setOf(
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+        )
+
+    private object LogPlayback {
+        fun retry(track: com.beatly.app.core.domain.model.Track, error: PlaybackException, attempt: Int) {
+            android.util.Log.w(
+                "BeatlyPlayer",
+                "Intento alterno $attempt para ${track.artist} - ${track.title}; " +
+                    "error=${error.errorCodeName}, causa=${error.cause?.javaClass?.simpleName}",
+            )
+        }
+    }
+
+    private companion object {
+        const val MAX_ALTERNATE_STREAMS = 3
     }
 }
