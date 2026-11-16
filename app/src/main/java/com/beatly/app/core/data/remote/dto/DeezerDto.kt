@@ -47,6 +47,8 @@ data class DeezerArtistFullDto(
     @SerialName("name") val name: String? = null,
     @SerialName("picture_xl") val pictureXl: String? = null,
     @SerialName("picture_big") val pictureBig: String? = null,
+    @SerialName("picture_medium") val pictureMedium: String? = null,
+    @SerialName("picture") val picture: String? = null,
     @SerialName("nb_fan") val nbFan: Long? = null,
     @SerialName("nb_album") val nbAlbum: Int? = null,
 )
@@ -59,6 +61,8 @@ data class DeezerArtistListResponse(
 @Serializable
 data class DeezerAlbumListResponse(
     @SerialName("data") val data: List<DeezerAlbumFullDto> = emptyList(),
+    @SerialName("total") val total: Int? = null,
+    @SerialName("next") val next: String? = null,
 )
 
 @Serializable

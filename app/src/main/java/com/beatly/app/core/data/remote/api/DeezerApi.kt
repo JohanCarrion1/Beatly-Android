@@ -55,6 +55,7 @@ interface DeezerApi {
     suspend fun artistAlbums(
         @Path("id") id: String,
         @Query("limit") limit: Int,
+        @Query("index") index: Int? = null,
     ): DeezerAlbumListResponse
 
     @GET("artist/{id}/related")

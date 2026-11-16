@@ -30,6 +30,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import java.text.Normalizer
+import java.util.Locale
 
 class SearchViewModel(
     private val musicRepository: MusicRepository,
@@ -197,7 +199,7 @@ class SearchViewModel(
                         isLoading = false,
                         isLoadingMore = false,
                         tracks = merged,
-                        heroArtist = if (reset) catalog?.artists?.firstOrNull() else state.heroArtist,
+                        heroArtist = if (reset) catalog?.artists.orEmpty().bestArtistFor(query) else state.heroArtist,
                         artists = catalog?.artists ?: state.artists,
                         albums = catalog?.albums ?: state.albums,
                         playlists = catalog?.playlists ?: state.playlists,
@@ -209,7 +211,7 @@ class SearchViewModel(
 
                 // Como YouTube Music: si la búsqueda corresponde a un artista, se traen TODAS
                 // sus canciones (discografía completa) y se colocan juntas al inicio de la lista.
-                val hero = catalog?.artists?.firstOrNull()
+                val hero = catalog?.artists.orEmpty().bestArtistFor(query)
                 if (reset && hero != null) {
                     viewModelScope.launch {
                         val songs = runCatching { catalogRepository.artistSongs(hero.id) }
@@ -260,6 +262,23 @@ class SearchViewModel(
      * variants of the same track no longer appear separated in the results.
      */
     private fun Track.songKey(): String = TrackMatcher.dedupeKey(title, artist)
+
+    /** Only promote a catalog artist when the typed query names that artist. */
+    private fun List<Artist>.bestArtistFor(query: String): Artist? {
+        val normalizedQuery = query.searchKey()
+        return asSequence()
+            .filter { candidate ->
+                val name = candidate.name.searchKey()
+                name.isNotBlank() && (normalizedQuery.contains(name) || name.contains(normalizedQuery))
+            }
+            .maxByOrNull { it.fanCount }
+    }
+
+    private fun String.searchKey(): String = Normalizer.normalize(this, Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .lowercase(Locale.ROOT)
+        .replace(Regex("[^a-z0-9 ]"), " ")
+        .trim()
 
     private data class CatalogBundle(
         val artists: List<Artist>,

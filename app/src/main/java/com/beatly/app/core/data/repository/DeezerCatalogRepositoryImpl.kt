@@ -58,7 +58,17 @@ class DeezerCatalogRepositoryImpl(
 
     override suspend fun artistAlbums(artistId: String): List<Album> =
         runCatching {
-            api.artistAlbums(artistId, ALBUMS_LIMIT).data.mapNotNull { it.toAlbum() }
+            buildList {
+                var page = 0
+                var total: Int? = null
+                do {
+                    val response = api.artistAlbums(artistId, ALBUMS_PAGE_SIZE, page * ALBUMS_PAGE_SIZE)
+                    if (total == null) total = response.total
+                    addAll(response.data.mapNotNull { it.toAlbum() })
+                    page += 1
+                } while (response.data.isNotEmpty() && page < ALBUMS_MAX_PAGES &&
+                    (total == null || size < total!!))
+            }.distinctBy { it.id }
         }.getOrDefault(emptyList())
 
     override suspend fun artistRelated(artistId: String): List<Artist> =
@@ -122,7 +132,7 @@ class DeezerCatalogRepositoryImpl(
         return Artist(
             id = artistId.toString(),
             name = name?.takeIf { it.isNotBlank() } ?: "Artista",
-            pictureUrl = pictureXl ?: pictureBig,
+            pictureUrl = pictureXl ?: pictureBig ?: pictureMedium ?: picture,
             fanCount = nbFan ?: 0L,
             albumCount = nbAlbum ?: 0,
         )
@@ -171,7 +181,8 @@ class DeezerCatalogRepositoryImpl(
     private companion object {
         const val PAGE_SIZE = 25
         const val TOP_TRACKS_LIMIT = 20
-        const val ALBUMS_LIMIT = 100
+        const val ALBUMS_PAGE_SIZE = 100
+        const val ALBUMS_MAX_PAGES = 10
         const val RELATED_LIMIT = 20
         const val TRACKS_LIMIT = 100
         const val SONGS_MAX_ALBUMS = 60

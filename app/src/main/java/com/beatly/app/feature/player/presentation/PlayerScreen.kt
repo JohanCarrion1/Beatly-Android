@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -57,7 +56,6 @@ import com.beatly.app.core.designsystem.OnSurfaceVariant
 import com.beatly.app.core.designsystem.Primary
 import com.beatly.app.core.designsystem.SurfaceVariant
 import com.beatly.app.core.designsystem.component.ArtworkImage
-import com.beatly.app.core.designsystem.component.BeatlyTopBar
 import com.beatly.app.core.designsystem.component.DownloadTypeDialog
 import com.beatly.app.core.designsystem.component.TrackDownloadButton
 import com.beatly.app.core.designsystem.component.TrackLikeButton
@@ -101,22 +99,24 @@ fun PlayerScreen(
                 ),
             ),
     ) {
-        BeatlyTopBar(
-            // Como YouTube Music: la pantalla de reproducción no lleva título, solo la flecha
-            // de volver; el botón de repetir vive arriba y la cola pasa a los controles.
-            title = "",
-            navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
-            onNavigationClick = onBack,
-            actions = {
-                IconButton(onClick = onRepeatToggle) {
-                    Icon(
-                        imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                        contentDescription = "Repetir",
-                        tint = if (state.repeatMode != RepeatMode.OFF) Primary else OnSurfaceVariant,
-                    )
-                }
-            },
-        )
+        // El reproductor no muestra flecha ni app bar, siguiendo la referencia de Spotify.
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = Dimens.SpaceSm),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = "Reproduciendo desde Beatly",
+                style = MaterialTheme.typography.labelMedium,
+                color = OnSurfaceVariant,
+            )
+            Text(
+                text = state.currentTrack?.album ?: "Tu música",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
 
         Column(
             modifier = Modifier
@@ -224,7 +224,7 @@ fun PlayerScreen(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onShuffleToggle) {
@@ -264,11 +264,19 @@ fun PlayerScreen(
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
+                IconButton(onClick = onRepeatToggle) {
+                    Icon(
+                        imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        contentDescription = "Repetir",
+                        tint = if (state.repeatMode != RepeatMode.OFF) Primary else OnSurfaceVariant,
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 IconButton(onClick = onQueueClick, enabled = state.queue.isNotEmpty()) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Outlined.QueueMusic,
                         contentDescription = "Cola de reproducción",
-                        modifier = Modifier.size(Dimens.IconLg),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }

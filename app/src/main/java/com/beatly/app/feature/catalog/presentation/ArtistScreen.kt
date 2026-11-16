@@ -1,6 +1,7 @@
 package com.beatly.app.feature.catalog.presentation
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +36,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -218,54 +221,64 @@ private fun ArtistHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(Dimens.SpaceMd),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(bottom = Dimens.SpaceMd),
     ) {
-        ArtworkImage(
-            url = artist.pictureUrl,
-            contentDescription = artist.name,
-            modifier = Modifier.size(160.dp),
-            cornerRadius = 80.dp,
-            iconSize = Dimens.IconLg,
-            seed = artist.name,
-        )
-        Spacer(Modifier.height(Dimens.SpaceMd))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = artist.name,
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Box(
+            modifier = Modifier.fillMaxWidth().height(290.dp),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            ArtworkImage(
+                url = artist.pictureUrl,
+                contentDescription = artist.name,
+                modifier = Modifier.fillMaxSize(),
+                cornerRadius = 0.dp,
+                iconSize = Dimens.IconLg,
+                seed = artist.name,
             )
-            if (artist.verified) {
-                Spacer(Modifier.width(Dimens.SpaceSm))
-                VerifiedBadge(size = 18.dp)
+            Box(
+                modifier = Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))),
+                ),
+            )
+            Row(
+                modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = artist.name,
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (artist.verified) {
+                    Spacer(Modifier.width(Dimens.SpaceSm))
+                    VerifiedBadge(size = 18.dp)
+                }
             }
         }
         if (artist.fanCount > 0) {
-            Spacer(Modifier.height(Dimens.SpaceXs))
             Text(
                 text = formatFans(artist.fanCount),
                 style = MaterialTheme.typography.bodyMedium,
                 color = OnSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceXs),
             )
         }
-        Spacer(Modifier.height(Dimens.SpaceMd))
-        FollowButton(following = following, onToggle = onToggleFollow)
-        Spacer(Modifier.height(Dimens.SpaceSm))
-        Row {
-            Button(onClick = onPlay) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(Dimens.SpaceXs))
-                Text(text = "Reproducir")
-            }
-            Spacer(Modifier.width(Dimens.SpaceSm))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.SpaceMd),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FollowButton(following = following, onToggle = onToggleFollow)
             OutlinedButton(onClick = onShuffle) {
                 Icon(Icons.Filled.Shuffle, contentDescription = null)
-                Spacer(Modifier.width(Dimens.SpaceXs))
                 Text(text = "Aleatorio")
+            }
+            Button(onClick = onPlay) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                Text(text = "Reproducir")
             }
         }
     }
