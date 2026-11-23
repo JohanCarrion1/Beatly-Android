@@ -96,21 +96,31 @@ class NewPipeSource : SearchSource {
     }
 
     /** Finds a full-length stream for [track] (used to upgrade 30s previews / metadata matches). */
-    suspend fun resolveFullAudio(track: Track): Track? {
+    suspend fun resolveFullAudio(track: Track, accept: suspend (Track) -> Boolean = { true }): Track? {
         val query = listOf(track.artist, track.title)
             .filter { it.isNotBlank() }
             .joinToString(separator = " ")
         if (query.isBlank()) return null
 
-        val item = extractorSemaphore.withPermit {
+        val items = extractorSemaphore.withPermit {
             withContext(Dispatchers.IO) {
-                runCatching { bestItem(track, searchItemsLocked(query)) }.getOrNull()
+                runCatching { searchItemsLocked(query) }.getOrDefault(emptyList())
             }
-        } ?: return null
-
-        val videoId = item.videoId() ?: return null
-        // Keep the extracted identity until the shared resolver validates it.
-        return resolveById(videoId)
+        }.filter {
+            TrackMatcher.isMatch(track.title, it.name.orEmpty(), track.artist, it.uploaderName.orEmpty()) &&
+                TrackMatcher.durationMatches(track.durationSeconds, it.duration.toInt())
+        }.sortedByDescending {
+            TrackMatcher.score(track.title, it.name.orEmpty(), track.artist, it.uploaderName.orEmpty())
+        }.take(5)
+        for (item in items) {
+            val id = item.videoId() ?: continue
+            val candidate = resolveById(id) ?: continue
+            if (TrackMatcher.isMatch(track.title, candidate.title, track.artist, candidate.artist) &&
+                TrackMatcher.durationMatches(track.durationSeconds, candidate.durationSeconds) && accept(candidate)) {
+                return candidate
+            }
+        }
+        return null
     }
 
     private suspend fun searchItems(query: String): List<StreamInfoItem> =

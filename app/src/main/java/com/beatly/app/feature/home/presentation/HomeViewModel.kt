@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -76,6 +78,33 @@ class HomeViewModel(
 
     init {
         load()
+        viewModelScope.launch {
+            userPreferences.recentTracks
+                .map { rows -> rows.take(8).map { it.toTrack() } }
+                .distinctUntilChanged()
+                .collectLatest { history ->
+                    val seed = history.firstOrNull() ?: return@collectLatest
+                    val artists = catalogRepository.searchArtists(seed.artist)
+                    val artist = artists.firstOrNull {
+                        com.beatly.app.core.domain.util.TrackMatcher.normalize(it.name) ==
+                            com.beatly.app.core.domain.util.TrackMatcher.normalize(seed.artist)
+                    } ?: return@collectLatest
+                    val related = catalogRepository.artistRelated(artist.id).take(4)
+                    val heard = history.map { com.beatly.app.core.domain.util.TrackMatcher.dedupeKey(it.title, it.artist) }.toSet()
+                    val groups = coroutineScope {
+                        (listOf(artist) + related).map { candidate -> async {
+                            catalogRepository.artistTopTracks(candidate.id).take(10)
+                        } }.awaitAll()
+                    }
+                    val recommendations = (0 until 10).flatMap { index -> groups.mapNotNull { it.getOrNull(index) } }
+                        .distinctBy { com.beatly.app.core.domain.util.TrackMatcher.dedupeKey(it.title, it.artist) }
+                        .filter { com.beatly.app.core.domain.util.TrackMatcher.dedupeKey(it.title, it.artist) !in heard }
+                    if (recommendations.isNotEmpty()) _uiState.update {
+                        it.copy(sections = listOf(HomeSection("Porque escuchas ${seed.artist}", recommendations)) +
+                            it.sections.filterNot { section -> section.title.startsWith("Porque escuchas ") })
+                    }
+                }
+        }
     }
 
     fun load() {
@@ -99,7 +128,7 @@ class HomeViewModel(
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    sections = sections,
+                    sections = it.sections.filter { section -> section.title.startsWith("Porque escuchas ") } + sections,
                     error = if (sections.isEmpty()) "No se pudo cargar. Revisa tu conexión." else null,
                 )
             }

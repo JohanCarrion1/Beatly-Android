@@ -184,6 +184,7 @@ val networkModule = module {
         )
         MusicRepositoryImpl(
             verifier = get<AudioStreamVerifier>(),
+            downloads = get(),
             sources = sources,
             newPipe = get<NewPipeSource>(),
             jiosaavn = get<JioSaavnSource>(),

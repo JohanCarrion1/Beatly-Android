@@ -1,0 +1,100 @@
+package com.beatly.app.core.player
+
+import android.content.Context
+import androidx.core.net.toUri
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import com.beatly.app.core.common.NetworkConstants
+import com.beatly.app.core.domain.model.Track
+import com.beatly.app.core.domain.repository.MusicRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+
+/** One process-wide cache. Stable song keys survive signed URL expiry and app restarts. */
+@androidx.annotation.OptIn(UnstableApi::class)
+class AudioCache(context: Context, private val repository: MusicRepository) {
+    private val requests = ConcurrentHashMap<String, Track>()
+    val resolvedUrls = ConcurrentHashMap<String, String>()
+    private val cache = SimpleCache(
+        File(context.noBackupFilesDir, "listening-audio"),
+        LeastRecentlyUsedCacheEvictor(1024L * 1024 * 1024),
+        StandaloneDatabaseProvider(context),
+    )
+    private val http = DefaultHttpDataSource.Factory()
+        .setUserAgent(NetworkConstants.USER_AGENT)
+        .setAllowCrossProtocolRedirects(true)
+        .setConnectTimeoutMs(15_000).setReadTimeoutMs(30_000)
+        .setDefaultRequestProperties(mapOf("Accept" to "*/*"))
+    private val upstream = ResolvingDataSource.Factory(DefaultDataSource.Factory(context, http)) { spec ->
+        val track = PlaybackRequest.decode(spec.uri.toString()) ?: spec.key?.let { requests[it] }
+        if (track == null) spec else {
+            val playable = runBlocking { repository.resolvePlayable(track) }
+            if (playable.localUri.isNullOrBlank() && (playable.audioUrl.isBlank() || playable.previewOnly)) throw IOException("No se encontró audio completo para ${track.title}")
+            resolvedUrls[track.id] = playable.audioUrl
+            spec.withUri((playable.localUri ?: playable.audioUrl).toUri())
+        }
+    }
+    // Cache is outside resolution: cached bytes never need a network lookup.
+    val factory: CacheDataSource.Factory = CacheDataSource.Factory()
+        .setCache(cache)
+        .setUpstreamDataSourceFactory(upstream)
+        .setCacheKeyFactory { spec ->
+            val track = PlaybackRequest.decode(spec.uri.toString())
+            if (track != null) requests[track.id] = track
+            spec.key ?: track?.id ?: spec.uri.toString()
+        }
+        .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
+
+    suspend fun refresh(track: Track): Boolean {
+        val previous = resolvedUrls[track.id]
+        val playable = repository.resolvePlayable(track, forceRefresh = true, excludedAudioUrls = previous?.let(::setOf).orEmpty())
+        if (playable.audioUrl.isBlank() && playable.localUri.isNullOrBlank()) return false
+        if (previous != null && previous != playable.audioUrl) invalidate(track.id)
+        return true
+    }
+
+    suspend fun invalidate(trackId: String) = withContext(Dispatchers.IO) { cache.removeResource(trackId) }
+
+    suspend fun save(track: Track, destination: File, progress: (Float) -> Unit = {}) = withContext(Dispatchers.IO) {
+        destination.parentFile?.mkdirs()
+        val temp = File(destination.parentFile, "${destination.name}.part")
+        val source = factory.createDataSource()
+        try {
+            val uri = track.localUri?.takeIf { it.isNotBlank() } ?: PlaybackRequest.encode(track)
+            val total = source.open(DataSpec.Builder().setUri(uri).setKey(track.id).build())
+            var written = 0L
+            temp.outputStream().use { output ->
+                val buffer = ByteArray(32 * 1024)
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val count = source.read(buffer, 0, buffer.size)
+                    if (count == -1) break
+                    output.write(buffer, 0, count)
+                    written += count
+                    if (total > 0) progress((written.toFloat() / total).coerceIn(0f, 1f))
+                }
+            }
+            if (written == 0L || (total > 0 && written != total)) throw IOException("Descarga incompleta; vuelve a intentarlo")
+            if (!temp.renameTo(destination)) {
+                temp.copyTo(destination, overwrite = true)
+                temp.delete()
+            }
+        } finally {
+            source.close()
+            temp.delete()
+        }
+    }
+}

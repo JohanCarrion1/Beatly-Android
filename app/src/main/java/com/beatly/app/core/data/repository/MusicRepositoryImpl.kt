@@ -14,6 +14,7 @@ import com.beatly.app.core.domain.source.SearchSource
 import com.beatly.app.core.domain.util.PlayableResolver
 import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.domain.util.networkResult
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
@@ -25,6 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 class MusicRepositoryImpl(
     private val sources: List<SearchSource>,
     private val verifier: AudioStreamVerifier,
+    private val downloads: com.beatly.app.core.domain.repository.DownloadRepository? = null,
     private val newPipe: NewPipeSource? = null,
     private val jiosaavn: JioSaavnSource? = null,
     private val audius: AudiusSource? = null,
@@ -73,12 +75,15 @@ class MusicRepositoryImpl(
         excludedAudioUrls: Set<String>,
     ): Track {
         if (!track.localUri.isNullOrBlank()) return track
+        val saved = downloads?.observeDownloads()?.let { it.first() }
+            ?.firstOrNull { it.id == track.id && !it.localUri.isNullOrBlank() }
+        if (saved != null) return track.copy(localUri = saved.localUri, previewOnly = false)
         if (forceRefresh) streams.remove(track.id)
         streams[track.id]?.let {
-            if (it.expiresAt > System.currentTimeMillis()) return it.track
+            if (it.expiresAt > System.currentTimeMillis() && it.track.audioUrl !in excludedAudioUrls) return it.track
             streams.remove(track.id, it)
         }
-        if (!forceRefresh && !track.previewOnly && track.audioUrl.isNotBlank() && verifier.isPlayable(track)) {
+        if (!forceRefresh && !track.previewOnly && track.audioUrl.isNotBlank() && track.audioUrl !in excludedAudioUrls && verifier.isPlayable(track)) {
             streams[track.id] = CachedStream(track, System.currentTimeMillis() + 5 * 60_000L)
             return track
         }
@@ -101,7 +106,9 @@ class MusicRepositoryImpl(
         }
         val query = track.artist + " " + track.title
         val search = buildList<suspend () -> Track?> {
-            newPipe?.let { source -> add { source.resolveFullAudio(track) } }
+            newPipe?.let { source -> add { source.resolveFullAudio(track) { candidate ->
+                candidate.audioUrl !in excludedAudioUrls && verifier.isPlayable(candidate)
+            } } }
             jiosaavn?.let { source -> add { source.resolveFullAudio(track) } }
             piped?.let { source -> add { source.resolveFullAudio(track) } }
             invidious?.let { source -> add { source.resolveFullAudio(track) } }

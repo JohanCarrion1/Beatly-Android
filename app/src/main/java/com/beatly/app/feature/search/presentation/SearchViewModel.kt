@@ -199,6 +199,7 @@ class SearchViewModel(
                         isLoading = false,
                         isLoadingMore = false,
                         tracks = merged,
+                        heroSongs = if (reset) emptyList() else state.heroSongs,
                         heroArtist = if (reset) catalog?.artists.orEmpty().bestArtistFor(query) else state.heroArtist,
                         artists = catalog?.artists ?: state.artists,
                         albums = catalog?.albums ?: state.albums,
@@ -271,7 +272,8 @@ class SearchViewModel(
                 val name = candidate.name.searchKey()
                 name.isNotBlank() && (normalizedQuery.contains(name) || name.contains(normalizedQuery))
             }
-            .maxByOrNull { it.fanCount }
+            .sortedWith(compareByDescending<Artist> { it.name.searchKey() == normalizedQuery }.thenByDescending { it.fanCount })
+            .firstOrNull()
     }
 
     private fun String.searchKey(): String = Normalizer.normalize(this, Normalizer.Form.NFD)

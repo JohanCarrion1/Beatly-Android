@@ -33,7 +33,10 @@ class PlaybackService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private val musicRepository: MusicRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val resolvedUrls = ConcurrentHashMap<String, String>()
+    private val audioCache: AudioCache by inject()
+    private val resolvedUrls get() = audioCache.resolvedUrls
+    private var cacheJob: Job? = null
+    private val failedUrls = mutableSetOf<String>()
     private val retryCounts = ConcurrentHashMap<String, Int>()
     private var refreshJob: Job? = null
     private var playbackGeneration = 0L
@@ -42,37 +45,7 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        // A browser-like User-Agent + cross-protocol redirects. Audius' CDN sits behind Cloudflare,
-        // which can reject the default ExoPlayer UA — that made streams fail on-device even though
-        // they work fine from a plain HTTP client.
-        val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(NetworkConstants.USER_AGENT)
-            .setDefaultRequestProperties(
-                mapOf(
-                    "Accept" to "*/*",
-                    "Accept-Language" to "es-ES,es;q=0.9,en;q=0.8",
-                ),
-            )
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(15_000)
-
-        val dataSourceFactory = DefaultDataSource.Factory(this, httpDataSourceFactory)
-        val resolvingFactory = ResolvingDataSource.Factory(dataSourceFactory) { spec ->
-            val track = PlaybackRequest.decode(spec.uri.toString())
-            if (track == null) {
-                spec
-            } else {
-                // Media3 invokes this on its loading thread, never the UI thread.
-                val playable = runBlocking { musicRepository.resolvePlayable(track) }
-                if (playable.audioUrl.isBlank() || playable.previewOnly) {
-                    throw IOException("No hay audio completo verificado para " + track.artist + " — " + track.title)
-                }
-                resolvedUrls[track.id] = playable.audioUrl
-                spec.withUri(playable.audioUrl.toUri())
-            }
-        }
-        val mediaSourceFactory = DefaultMediaSourceFactory(resolvingFactory)
+        val mediaSourceFactory = DefaultMediaSourceFactory(audioCache.factory)
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -87,7 +60,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .setLoadControl(
                 androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(5_000, 15_000, 2_500, 3_000)
+                    .setBufferDurationsMs(15_000, 120_000, 1_500, 3_000)
                     .build()
             )
             .build()
@@ -97,7 +70,22 @@ class PlaybackService : MediaSessionService() {
                 playbackGeneration++
                 refreshJob?.cancel()
                 retryCounts.clear()
-                resolvedUrls.clear()
+                failedUrls.clear()
+                cacheJob?.cancel()
+                val track = mediaItem?.localConfiguration?.uri?.toString()?.let(PlaybackRequest::decode)
+                if (track != null) cacheJob = scope.launch {
+                    kotlinx.coroutines.delay(5_000)
+                    val temporary = java.io.File(cacheDir, "prefetch-${track.id.hashCode()}.audio")
+                    try {
+                        audioCache.save(track, temporary)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        android.util.Log.d("BeatlyCache", "Audio parcial conservado: ${error.message}")
+                    } finally {
+                        temporary.delete()
+                    }
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -107,18 +95,22 @@ class PlaybackService : MediaSessionService() {
                 val attempt = retryCounts.merge(track.id, 1, Int::plus) ?: return
                 if (attempt > MAX_ALTERNATE_STREAMS) return
                 val failedUrl = resolvedUrls.remove(track.id)
-                val excluded = failedUrl?.let(::setOf).orEmpty()
+                failedUrl?.let { failedUrls.add(it) }
+                val excluded = failedUrls.toSet()
                 LogPlayback.retry(track, error, attempt)
                 val position = player.currentPosition
                 val generation = playbackGeneration
                 refreshJob = scope.launch {
+                    cacheJob?.cancel()
+                    cacheJob?.join()
                     val playable = musicRepository.resolvePlayable(
                         track,
                         forceRefresh = true,
                         excludedAudioUrls = excluded,
                     )
                     if (playbackGeneration != generation || player.currentMediaItem?.mediaId != track.id ||
-                        playable.audioUrl.isBlank()) return@launch
+                        (playable.audioUrl.isBlank() && playable.localUri.isNullOrBlank())) return@launch
+                    audioCache.invalidate(track.id)
                     player.seekTo(position)
                     player.prepare()
                 }

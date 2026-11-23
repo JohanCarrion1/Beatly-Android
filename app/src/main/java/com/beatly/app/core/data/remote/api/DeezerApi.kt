@@ -71,6 +71,7 @@ interface DeezerApi {
     suspend fun albumTracks(
         @Path("id") id: String,
         @Query("limit") limit: Int,
+        @Query("index") index: Int? = null,
     ): DeezerTrackListResponse
 
     @GET("playlist/{id}")

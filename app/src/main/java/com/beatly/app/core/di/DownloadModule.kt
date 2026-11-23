@@ -10,8 +10,8 @@ val downloadModule = module {
         DownloadManager(
             context = androidContext(),
             client = get(),
+            audioCache = get(),
             downloadRepository = get(),
-            musicRepository = get(),
             scope = get(named(APP_SCOPE)),
         )
     }

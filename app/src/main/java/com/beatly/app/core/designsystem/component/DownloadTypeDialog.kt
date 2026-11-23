@@ -46,7 +46,7 @@ fun DownloadTypeDialog(
                 DownloadOption(
                     icon = Icons.Outlined.Folder,
                     label = "Local",
-                    description = "Guardado en la carpeta Descargas del teléfono.",
+                    description = "Guardado en Música/Beatly del teléfono.",
                     onClick = { onSelect(DownloadType.LOCAL) },
                 )
             }

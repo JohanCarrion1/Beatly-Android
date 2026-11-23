@@ -59,7 +59,6 @@ import com.beatly.app.feature.search.presentation.AlbumSection
 import com.beatly.app.feature.search.presentation.ArtistSection
 import org.koin.androidx.compose.koinViewModel
 
-private const val MAX_TOP_TRACKS = 6
 
 @Composable
 fun ArtistScreen(
@@ -74,7 +73,6 @@ fun ArtistScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val artist = state.artist
     var following by rememberSaveable(artistId) { mutableStateOf(false) }
-    var showAllSongs by rememberSaveable(artistId) { mutableStateOf(false) }
 
     Column(modifier = modifier.fillMaxSize()) {
         BeatlyTopBar(
@@ -122,7 +120,7 @@ fun ArtistScreen(
                         )
                     }
                     items(
-                        if (showAllSongs) state.topTracks else state.topTracks.take(MAX_TOP_TRACKS),
+                        state.topTracks,
                         key = { it.id },
                     ) { track ->
                         TrackListItem(
@@ -130,23 +128,7 @@ fun ArtistScreen(
                             onClick = { viewModel.play(track, state.topTracks) },
                         )
                     }
-                    if (state.topTracks.size > MAX_TOP_TRACKS) {
-                        item(key = "popular-toggle") {
-                            TextButton(
-                                onClick = { showAllSongs = !showAllSongs },
-                                modifier = Modifier.padding(start = Dimens.SpaceSm),
-                            ) {
-                                Text(
-                                    text = if (showAllSongs) {
-                                        "Ver menos"
-                                    } else {
-                                        "Ver más (${state.topTracks.size} canciones)"
-                                    },
-                                    color = Primary,
-                                )
-                            }
-                        }
-                    }
+
                 }
 
                 if (state.albums.isNotEmpty()) {

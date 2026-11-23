@@ -7,6 +7,7 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val playerModule = module {
+    single { com.beatly.app.core.player.AudioCache(androidContext(), get()) }
     single { PlayerConnection(androidContext(), get()) }
     viewModel { PlayerViewModel(get(), get(), get(), get()) }
 }

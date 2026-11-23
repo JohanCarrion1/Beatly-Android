@@ -25,6 +25,17 @@ class MusicRepositoryImplTest {
         }
     }
 
+    @Test fun excludedUrlCannotBeReusedFromMemoryOrTheOriginalTrack() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("Content-Type", "audio/mpeg").setBody("ID3 audio content"))
+            val track = Track("audius:1", "Song", "Artist", server.url("/audio").toString(), TrackSource.AUDIUS)
+            val repository = MusicRepositoryImpl(emptyList(), AudioStreamVerifier(OkHttpClient()))
+            assertEquals(track, repository.resolvePlayable(track))
+            assertTrue(repository.resolvePlayable(track, excludedAudioUrls = setOf(track.audioUrl)).audioUrl.isEmpty())
+            assertEquals(1, server.requestCount)
+        }
+    }
+
     @Test fun anUnavailableCatalogueTrackIsNotPlayedAsAThirtySecondPreview() = runBlocking {
         val track = Track("deezer:1", "Hello", "Adele", "https://preview", TrackSource.DEEZER, previewOnly = true)
         val repository = MusicRepositoryImpl(emptyList(), AudioStreamVerifier(OkHttpClient()))
