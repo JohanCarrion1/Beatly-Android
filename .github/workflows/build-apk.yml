@@ -36,6 +36,7 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug --console=plain
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: Beatly-informes
           path: |
@@ -44,6 +45,8 @@ jobs:
           retention-days: 30
 
   apk:
+    permissions:
+      contents: write
     name: APK de depuración para descarga
     needs: validate
     if: github.event_name != 'pull_request'
@@ -59,29 +62,13 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Restaurar firma de depuración para mantenerla entre compilaciones
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: beatly-debug-signing-v1
-      - name: Crear firma debug si aún no existe
+      # This is a public development key, not a production credential. Keep it in git so
+      # cache eviction cannot silently change the certificate of future APKs.
+      - name: Usar firma debug persistente del repositorio
         shell: bash
         run: |
-          mkdir -p "$HOME/.android"
-          if [ ! -s "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -v \
-              -keystore "$HOME/.android/debug.keystore" \
-              -storetype JKS \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
-          fi
           {
-            echo "BEATLY_KEYSTORE_PATH=$HOME/.android/debug.keystore"
+            echo "BEATLY_KEYSTORE_PATH=$GITHUB_WORKSPACE/ci/beatly-debug.keystore"
             echo "BEATLY_KEYSTORE_PASSWORD=android"
             echo "BEATLY_KEY_ALIAS=androiddebugkey"
             echo "BEATLY_KEY_PASSWORD=android"
@@ -97,7 +84,19 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk "dist-apk/Beatly-$BEATLY_VERSION.apk"
           cd dist-apk
           sha256sum *.apk > SHA256SUMS.txt
+      - name: Publicar APK descargable en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          release_tag="v$BEATLY_VERSION"
+          if ! gh release view "$release_tag" >/dev/null 2>&1; then
+            gh release create "$release_tag" --target "$GITHUB_SHA" --prerelease \
+              --title "Beatly $BEATLY_VERSION" --notes "APK de desarrollo. Instalador y suma SHA-256 verificados por GitHub Actions."
+          fi
+          gh release upload "$release_tag" dist-apk/* --clobber
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: Beatly-${{ env.BEATLY_VERSION }}
           path: dist-apk/
