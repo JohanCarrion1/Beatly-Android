@@ -5,6 +5,12 @@ import org.junit.Test
 import java.util.Locale
 
 class TrackMatcherTest {
+    @org.junit.Test fun officialMusicVideoLabelDoesNotHideTheRecording() {
+        org.junit.Assert.assertTrue(TrackMatcher.isMatch("Hello", "Adele - Hello (Official Music Video)", "Adele", "AdeleVEVO"))
+        org.junit.Assert.assertTrue(TrackMatcher.isMatch("Music", "Madonna - Music (Official Music Video)", "Madonna", "Madonna"))
+        org.junit.Assert.assertFalse(TrackMatcher.isMatch("Hello", "Adele - Hello (Cover Music Video)", "Adele", "Adele"))
+    }
+
     @Test fun sameTitleFromAnotherArtistIsNotTheSameSong() {
         assertFalse(TrackMatcher.isMatch("Hello", "Hello", "Adele", "Lionel Richie"))
         assertFalse(TrackMatcher.isMatch("La Bella y la Bestia", "La Bella y la Bestia", "Porta", "Disney"))

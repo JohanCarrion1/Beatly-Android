@@ -84,7 +84,9 @@ object TrackMatcher {
 
     // Keep bracketed content: "(Cover)" and "(Live)" distinguish recordings.
     private fun rawTokens(value: String): List<String> {
-        val text = Normalizer.normalize(value.lowercase(Locale.ROOT).replace("vevo", " "), Normalizer.Form.NFD)
+        val text = Normalizer.normalize(value.lowercase(Locale.ROOT)
+            .replace(Regex("\\b(?:official\\s+)?music\\s+video\\b"), " ")
+            .replace("vevo", " "), Normalizer.Form.NFD)
         val cleaned = buildString {
             for (c in text) {
                 if (Character.getType(c) == Character.NON_SPACING_MARK.toInt()) continue
