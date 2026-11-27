@@ -61,6 +61,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
     val playerLikedIds by playerViewModel.likedIds.collectAsStateWithLifecycle()
     val playerDownloads by playerViewModel.downloads.collectAsStateWithLifecycle()
     var searchSeed by rememberSaveable { mutableStateOf("") }
+    var libraryTab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
 
     val profileViewModel: ProfileViewModel = koinViewModel()
     val profileEmail by profileViewModel.email.collectAsStateWithLifecycle()
@@ -154,6 +155,12 @@ fun MainScreen(modifier: Modifier = Modifier) {
                                 restoreState = true
                             }
                         },
+                        onOpenLikes = { libraryTab = 0; navController.navigate(BeatlyDestinations.LIBRARY) },
+                        onOpenDownloads = { libraryTab = 2; navController.navigate(BeatlyDestinations.LIBRARY) },
+                        onPlaylistClick = { navController.navigate(BeatlyDestinations.playlist(it)) },
+                        onArtistClick = { navController.navigate(BeatlyDestinations.artist(it)) },
+                        onAlbumClick = { navController.navigate(BeatlyDestinations.album(it)) },
+                        onCatalogPlaylistClick = { navController.navigate(BeatlyDestinations.catalogPlaylist(it)) },
                         photoUrl = profilePhotoUrl,
                     )
                 }
@@ -168,6 +175,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
             }
             composable(BeatlyDestinations.LIBRARY) {
                 LibraryScreen(
+                    initialTab = libraryTab,
                     onPlaylistClick = { playlistId ->
                         navController.navigate(BeatlyDestinations.playlist(playlistId))
                     },

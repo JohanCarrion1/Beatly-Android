@@ -1,5 +1,6 @@
 package com.beatly.app.feature.home.presentation
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PlaylistPlay
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextOverflow
+import com.beatly.app.core.domain.model.Playlist
+import com.beatly.app.core.designsystem.SurfaceVariant
+import com.beatly.app.feature.search.presentation.AlbumSection
+import com.beatly.app.feature.search.presentation.ArtistSection
+import com.beatly.app.feature.search.presentation.PlaylistSection
 import androidx.compose.material.icons.outlined.Podcasts
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.Icon
@@ -76,6 +88,12 @@ fun HomeScreen(
     userName: String,
     onOpenProfile: () -> Unit,
     onGenreClick: (String) -> Unit,
+    onOpenLikes: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onPlaylistClick: (Long) -> Unit,
+    onArtistClick: (String) -> Unit,
+    onAlbumClick: (String) -> Unit,
+    onCatalogPlaylistClick: (String) -> Unit,
     modifier: Modifier = Modifier,
     photoUrl: String? = null,
     viewModel: HomeViewModel = koinViewModel(),
@@ -83,6 +101,7 @@ fun HomeScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
     val likedTracks by viewModel.likedTracks.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     var selectedFilter by rememberSaveable { mutableStateOf(FILTER_ALL) }
 
     Column(
@@ -97,11 +116,10 @@ fun HomeScreen(
                 .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.Filled.MusicNote,
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(com.beatly.app.R.drawable.beatly_brand),
                 contentDescription = "Beatly",
-                tint = Primary,
-                modifier = Modifier.size(28.dp),
+                modifier = Modifier.size(32.dp),
             )
             Text(
                 text = "Beatly",
@@ -137,34 +155,19 @@ fun HomeScreen(
                     subtitle = "Muy pronto podrás escuchar audiolibros aquí.",
                 )
 
-                uiState.isLoading && !uiState.hasContent -> Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(color = Primary)
-                }
-
-                uiState.showsError -> Column(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    EmptyState(
-                        icon = Icons.Outlined.WifiOff,
-                        title = "Algo salió mal",
-                        subtitle = uiState.error,
-                    )
-                    TextButton(onClick = viewModel::load) {
-                        Text(text = "Reintentar", color = Primary)
-                    }
-                }
-
                 else -> HomeContent(
                     uiState = uiState,
                     recentTracks = recentTracks,
                     likedTracks = likedTracks,
                     onGenreClick = onGenreClick,
                     viewModel = viewModel,
+                    playlists = playlists,
+                    onOpenLikes = onOpenLikes,
+                    onOpenDownloads = onOpenDownloads,
+                    onPlaylistClick = onPlaylistClick,
+                    onArtistClick = onArtistClick,
+                    onAlbumClick = onAlbumClick,
+                    onCatalogPlaylistClick = onCatalogPlaylistClick,
                 )
             }
         }
@@ -178,6 +181,13 @@ private fun HomeContent(
     likedTracks: List<Track>,
     onGenreClick: (String) -> Unit,
     viewModel: HomeViewModel,
+    playlists: List<Playlist>,
+    onOpenLikes: () -> Unit,
+    onOpenDownloads: () -> Unit,
+    onPlaylistClick: (Long) -> Unit,
+    onArtistClick: (String) -> Unit,
+    onAlbumClick: (String) -> Unit,
+    onCatalogPlaylistClick: (String) -> Unit,
 ) {
     val quickAccess = recentTracks.ifEmpty { uiState.quickAccessTracks }.take(6)
 
@@ -186,6 +196,38 @@ private fun HomeContent(
         contentPadding = PaddingValues(bottom = Dimens.SpaceLg),
         verticalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
     ) {
+        item(key = "library-shortcuts") {
+            Column(Modifier.padding(horizontal = Dimens.SpaceMd), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LibraryShortcut("Tus me gusta", "${likedTracks.size} canciones", Icons.Filled.Favorite,
+                        onOpenLikes, Modifier.weight(1f))
+                    LibraryShortcut("Descargas", "Sin conexión", Icons.Filled.Download,
+                        onOpenDownloads, Modifier.weight(1f))
+                }
+                playlists.take(6).chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { playlist -> LibraryShortcut(playlist.name, "Tu playlist", Icons.Filled.PlaylistPlay,
+                            { onPlaylistClick(playlist.id) }, Modifier.weight(1f)) }
+                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+        if (uiState.isLoading && !uiState.hasContent) item(key = "loading") {
+            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Primary) }
+        }
+        if (uiState.showsError) item(key = "retry") {
+            TextButton(onClick = viewModel::load) { Text("Reintentar recomendaciones", color = Primary) }
+        }
+        if (uiState.artists.isNotEmpty()) item(key = "artists") {
+            ArtistSection("Tus artistas y similares", uiState.artists, { onArtistClick(it.id) })
+        }
+        if (uiState.mixes.isNotEmpty()) item(key = "mixes") {
+            PlaylistSection("Playlists para ti", uiState.mixes, { onCatalogPlaylistClick(it.id) })
+        }
+        if (uiState.albums.isNotEmpty()) item(key = "albums") {
+            AlbumSection("Álbumes para explorar", uiState.albums, { onAlbumClick(it.id) })
+        }
         if (quickAccess.isNotEmpty()) {
             item {
                 Column {
@@ -292,6 +334,20 @@ private fun QuickAccessGrid(
                 if (row.size == 1) {
                     Spacer(Modifier.weight(1f))
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryShortcut(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier.clickable(onClick = onClick), shape = RoundedCornerShape(8.dp), color = SurfaceVariant) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, null, tint = Primary, modifier = Modifier.size(28.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall)
             }
         }
     }

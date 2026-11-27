@@ -45,6 +45,11 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
+        setMediaNotificationProvider(
+            androidx.media3.session.DefaultMediaNotificationProvider.Builder(this).build().apply {
+                setSmallIcon(com.beatly.app.R.drawable.ic_stat_beatly)
+            },
+        )
         val mediaSourceFactory = DefaultMediaSourceFactory(audioCache.factory)
 
         val player = ExoPlayer.Builder(this)

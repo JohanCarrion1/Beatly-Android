@@ -5,6 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.beatly.app.core.data.download.DownloadManager
 import com.beatly.app.core.data.download.TrackDownloadUi
 import com.beatly.app.core.data.preferences.UserPreferences
+import com.beatly.app.core.domain.model.Album
+import com.beatly.app.core.domain.model.Artist
+import com.beatly.app.core.domain.model.CatalogPlaylist
 import com.beatly.app.core.domain.model.Playlist
 import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.domain.model.Track
@@ -39,9 +42,12 @@ data class HomeUiState(
     val isLoading: Boolean = false,
     val greeting: String = "",
     val sections: List<HomeSection> = emptyList(),
+    val artists: List<Artist> = emptyList(),
+    val albums: List<Album> = emptyList(),
+    val mixes: List<CatalogPlaylist> = emptyList(),
     val error: String? = null,
 ) {
-    val hasContent: Boolean get() = sections.any { it.tracks.isNotEmpty() }
+    val hasContent: Boolean get() = sections.any { it.tracks.isNotEmpty() } || artists.isNotEmpty() || albums.isNotEmpty() || mixes.isNotEmpty()
 
     val showsError: Boolean get() = error != null && !hasContent
 
@@ -90,6 +96,12 @@ class HomeViewModel(
                             com.beatly.app.core.domain.util.TrackMatcher.normalize(seed.artist)
                     } ?: return@collectLatest
                     val related = catalogRepository.artistRelated(artist.id).take(4)
+                    val albums = catalogRepository.searchAlbums(seed.artist).filter {
+                        com.beatly.app.core.domain.util.TrackMatcher.normalize(it.artistName.orEmpty()) ==
+                            com.beatly.app.core.domain.util.TrackMatcher.normalize(seed.artist)
+                    }
+                    val mixes = catalogRepository.searchPlaylists(seed.artist)
+                    _uiState.update { it.copy(artists = (listOf(artist) + related).distinctBy { row -> row.id }, albums = albums, mixes = mixes) }
                     val heard = history.map { com.beatly.app.core.domain.util.TrackMatcher.dedupeKey(it.title, it.artist) }.toSet()
                     val groups = coroutineScope {
                         (listOf(artist) + related).map { candidate -> async {
@@ -112,6 +124,11 @@ class HomeViewModel(
             it.copy(isLoading = true, error = null, greeting = greetingForCurrentHour())
         }
         viewModelScope.launch {
+            val discovery = async {
+                val mixes = async { catalogRepository.searchPlaylists("pop latino") }
+                val albums = async { catalogRepository.searchAlbums("pop") }
+                mixes.await() to albums.await()
+            }
             val sections = coroutineScope {
                 val semaphore = Semaphore(MAX_HOME_SECTIONS)
                 SECTION_QUERIES
@@ -125,8 +142,11 @@ class HomeViewModel(
                     .awaitAll()
             }.filter { it.tracks.isNotEmpty() }
 
+            val (mixes, albums) = discovery.await()
             _uiState.update {
                 it.copy(
+                    mixes = it.mixes.ifEmpty { mixes },
+                    albums = it.albums.ifEmpty { albums },
                     isLoading = false,
                     sections = it.sections.filter { section -> section.title.startsWith("Porque escuchas ") } + sections,
                     error = if (sections.isEmpty()) "No se pudo cargar. Revisa tu conexión." else null,
