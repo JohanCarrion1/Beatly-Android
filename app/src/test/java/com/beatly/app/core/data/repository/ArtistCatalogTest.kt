@@ -53,6 +53,23 @@ class ArtistCatalogTest {
         assertEquals(listOf("Jaque Mate"), repository.artistSongs("7").map { it.title })
     }
 
+    @Test fun profileKeepsTheSongsThatOnlyTheNameSearchFinds() = runTest {
+        val repository = DeezerCatalogRepositoryImpl(api { method, args -> when (method) {
+            "artist" -> DeezerArtistFullDto(id = 7, name = "Adrián Campos")
+            "artistTop" -> DeezerTrackListResponse(listOf(
+                DeezerTrackDto(id = 1, title = "Te Das Cuenta", artist = DeezerArtistDto(7, "Adrián Campos"), rank = 9),
+            ))
+            "artistAlbums" -> DeezerAlbumListResponse(total = 0)
+            "search" -> if (args[0].toString().startsWith("artist:")) DeezerSearchResponse() else DeezerSearchResponse(listOf(
+                DeezerTrackDto(id = 2, title = "Jaque Mate", artist = DeezerArtistDto(8, "Adrian Campos"), rank = 5),
+                DeezerTrackDto(id = 3, title = "Contigo (feat. Adrián Campos)", artist = DeezerArtistDto(9, "Otra"), rank = 3),
+                DeezerTrackDto(id = 4, title = "Adrián Campos", artist = DeezerArtistDto(10, "Alguien Más")),
+            ))
+            else -> error(method)
+        } })
+        assertEquals(listOf("1", "2", "3").map { "deezer:$it" }, repository.artistSongs("7").map { it.id })
+    }
+
     @Test fun failingLaterPageDoesNotEraseEarlierReleases() = runTest {
         val repository = DeezerCatalogRepositoryImpl(api { method, args -> when (method) {
             "artistAlbums" -> if (args[2] == 0) DeezerAlbumListResponse(listOf(DeezerAlbumFullDto(id = 9)), total = 200)

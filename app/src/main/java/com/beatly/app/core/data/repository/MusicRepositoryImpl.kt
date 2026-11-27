@@ -120,8 +120,16 @@ class MusicRepositoryImpl(
                 }
             }
         }
-        val playable = withTimeoutOrNull(40_000L) {
-            resolver.resolve(track, direct, search, excludedAudioUrls)
+        // Only used when nothing above matched the length of the catalogue recording.
+        val backup = buildList<suspend () -> Track?> {
+            newPipe?.let { source -> add { source.resolveFullAudio(track, relaxed = true) { candidate ->
+                candidate.audioUrl !in excludedAudioUrls && verifier.isPlayable(candidate)
+            } } }
+            jiosaavn?.let { source -> add { source.resolveFullAudio(track) } }
+            piped?.let { source -> add { source.resolveFullAudio(track) } }
+        }
+        val playable = withTimeoutOrNull(55_000L) {
+            resolver.resolve(track, direct, search, excludedAudioUrls, backup)
         }
             ?: return track.copy(audioUrl = "", previewOnly = false)
         // Signed media URLs are transient. Persist catalogue descriptors, not these URLs.

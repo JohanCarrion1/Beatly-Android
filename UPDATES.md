@@ -21,6 +21,11 @@ compilar el mismo código no cambia de versión.
   Cuando la fuente solo ofrece texto se muestra sin tiempos; la disponibilidad varía.
 - Inicio con accesos a Tus me gusta, descargas, playlists, artistas y álbumes.
 - Mantiene la radio, recomendaciones y búsqueda estricta de la rama de 1.1.7.
+- El perfil del artista muestra las mismas canciones que el buscador (incluye las que el
+  catálogo guarda en otro perfil del mismo nombre y las colaboraciones) e indica mientras carga.
+- Reproducción más resistente: extracciones en paralelo, más margen con internet lento,
+  la copia en caché ya no frena al reproductor, reintento del mismo enlace si se corta la red
+  y último recurso para la misma canción con introducción o final distintos (hasta 90 s).
 
 ## 1.1.7
 
@@ -38,13 +43,16 @@ Actions compila y valida un único APK `debug` con la clave fija versionada en
 antes de publicar. Las compilaciones locales usan esa misma clave por defecto.
 
 El instalador se entrega como único archivo del artefacto de Actions, con retención
-limitada a 7 días. Las instalaciones firmadas con esta misma clave se actualizan con
+limitada a 7 días. Si la cuota de artefactos está agotada, el mismo APK se publica solo
+en Releases como versión preliminar. Las instalaciones firmadas con esta misma clave se actualizan con
 un código Android mayor. La clave es de desarrollo y tiene los valores públicos
 estándar de Android; no requiere configurar secretos.
 
 ## Reproducción y verificación
 
-La selección de audio valida título, artista, versión y duración conocida.
+La selección de audio valida título, artista, versión y duración conocida. Solo si ninguna
+fuente coincide en duración acepta la misma canción, artista y versión con hasta 90 s de
+diferencia.
 Los covers, remixes y grabaciones en vivo se mantienen separados. El resolver
 prueba un pequeño rango de audio antes de elegir una fuente, y puede probar
 otra coincidencia si una URL responde con un error.

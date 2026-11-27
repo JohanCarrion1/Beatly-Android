@@ -23,6 +23,9 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
+/** No source has the song: asking the same loader again would only repeat the whole search. */
+class NoAudioException(message: String) : IOException(message)
+
 /** One process-wide cache. Stable song keys survive signed URL expiry and app restarts. */
 @androidx.annotation.OptIn(UnstableApi::class)
 class AudioCache(context: Context, private val repository: MusicRepository) {
@@ -42,13 +45,21 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
         val track = PlaybackRequest.decode(spec.uri.toString()) ?: spec.key?.let { requests[it] }
         if (track == null) spec else {
             val playable = runBlocking { repository.resolvePlayable(track) }
-            if (playable.localUri.isNullOrBlank() && (playable.audioUrl.isBlank() || playable.previewOnly)) throw IOException("No se encontró audio completo para ${track.title}")
+            if (playable.localUri.isNullOrBlank() && (playable.audioUrl.isBlank() || playable.previewOnly)) throw NoAudioException("No se encontró audio completo para ${track.title}")
             resolvedUrls[track.id] = playable.audioUrl
             spec.withUri((playable.localUri ?: playable.audioUrl).toUri())
         }
     }
     // Cache is outside resolution: cached bytes never need a network lookup.
-    val factory: CacheDataSource.Factory = CacheDataSource.Factory()
+    // Playback never waits for the background copy: while that holds a piece, stream from network.
+    val factory: CacheDataSource.Factory = cacheFactory(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+
+    // The background copy and downloads do wait, so they do not fetch the same bytes twice.
+    private val copyFactory = cacheFactory(
+        CacheDataSource.FLAG_BLOCK_ON_CACHE or CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR,
+    )
+
+    private fun cacheFactory(flags: Int): CacheDataSource.Factory = CacheDataSource.Factory()
         .setCache(cache)
         .setUpstreamDataSourceFactory(upstream)
         .setCacheKeyFactory { spec ->
@@ -56,7 +67,7 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
             if (track != null) requests[track.id] = track
             spec.key ?: track?.id ?: spec.uri.toString()
         }
-        .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
+        .setFlags(flags)
 
     suspend fun refresh(track: Track): Boolean {
         val previous = resolvedUrls[track.id]
@@ -71,7 +82,7 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
     suspend fun save(track: Track, destination: File, progress: (Float) -> Unit = {}) = withContext(Dispatchers.IO) {
         destination.parentFile?.mkdirs()
         val temp = File(destination.parentFile, "${destination.name}.part")
-        val source = factory.createDataSource()
+        val source = copyFactory.createDataSource()
         try {
             val uri = track.localUri?.takeIf { it.isNotBlank() } ?: PlaybackRequest.encode(track)
             val total = source.open(DataSpec.Builder().setUri(uri).setKey(track.id).build())

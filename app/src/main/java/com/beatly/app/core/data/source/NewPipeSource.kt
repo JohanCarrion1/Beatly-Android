@@ -12,6 +12,7 @@ import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.AudioStream
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import kotlinx.coroutines.sync.Semaphore
@@ -33,7 +34,8 @@ class NewPipeSource : SearchSource {
 
     override val source = TrackSource.INVIDIOUS
 
-    private val extractorSemaphore = Semaphore(1)
+    // A search typed in the app must not leave the player waiting for its turn.
+    private val extractorSemaphore = Semaphore(MAX_PARALLEL_EXTRACTIONS)
 
     init {
         ensureInitialized()
@@ -53,7 +55,7 @@ class NewPipeSource : SearchSource {
         if (videoId.isBlank()) return null
         val info = extractorSemaphore.withPermit {
             withContext(Dispatchers.IO) {
-                withTimeoutOrNull(12000L) {
+                withTimeoutOrNull(EXTRACTION_TIMEOUT_MS) {
                     runCatching { StreamInfo.getInfo(ServiceList.YouTube, watchUrl(videoId)) }
                         .onFailure { Log.w(TAG, "Extracción NewPipe falló para $videoId: ${it.message}") }
                         .getOrNull()
@@ -95,8 +97,19 @@ class NewPipeSource : SearchSource {
         }
     }
 
-    /** Finds a full-length stream for [track] (used to upgrade 30s previews / metadata matches). */
-    suspend fun resolveFullAudio(track: Track, accept: suspend (Track) -> Boolean = { true }): Track? {
+    /**
+     * Finds a full-length stream for [track] (used to upgrade 30s previews / metadata matches).
+     * [relaxed] is the last resort: same title, artist and version with a different intro or outro.
+     */
+    suspend fun resolveFullAudio(
+        track: Track,
+        relaxed: Boolean = false,
+        accept: suspend (Track) -> Boolean = { true },
+    ): Track? {
+        fun fitsLength(seconds: Int?, uploader: String): Boolean =
+            TrackMatcher.acceptsDuration(track.durationSeconds, seconds, track.artist, uploader) ||
+                (relaxed && TrackMatcher.acceptsBackupDuration(track.durationSeconds, seconds))
+
         val query = listOf(track.artist, TrackMatcher.canonicalTitle(track.title))
             .filter { it.isNotBlank() }
             .joinToString(separator = " ")
@@ -112,9 +125,7 @@ class NewPipeSource : SearchSource {
                 }
             }.filter {
                 TrackMatcher.isMatch(track.title, it.name.orEmpty(), track.artist, it.uploaderName.orEmpty()) &&
-                    TrackMatcher.acceptsDuration(
-                        track.durationSeconds, it.duration.toInt(), track.artist, it.uploaderName.orEmpty(),
-                    )
+                    fitsLength(it.duration.toInt(), it.uploaderName.orEmpty())
             }.sortedByDescending {
                 TrackMatcher.score(track.title, it.name.orEmpty(), track.artist, it.uploaderName.orEmpty()) +
                     TrackMatcher.durationBonus(track.durationSeconds, it.duration)
@@ -124,9 +135,7 @@ class NewPipeSource : SearchSource {
                 if (!tried.add(id)) continue
                 val candidate = resolveById(id) ?: continue
                 if (TrackMatcher.isMatch(track.title, candidate.title, track.artist, candidate.artist) &&
-                    TrackMatcher.acceptsDuration(
-                        track.durationSeconds, candidate.durationSeconds, track.artist, candidate.artist,
-                    ) && accept(candidate)
+                    fitsLength(candidate.durationSeconds, candidate.artist) && accept(candidate)
                 ) {
                     return candidate
                 }
@@ -186,9 +195,12 @@ class NewPipeSource : SearchSource {
     private fun bestAudioUrl(streams: List<AudioStream>): String? {
         // Newer extractor versions may mark URL streams with isUrl=false; accept any stream
         // whose content is a usable http(s) URL.
-        val playable = streams.filter { s ->
+        val usable = streams.filter { s ->
             !s.content.isNullOrBlank() && (s.isUrl || s.content!!.startsWith("http"))
         }
+        // The player opens one plain file; DASH/HLS entries only work when nothing else exists.
+        val playable = usable.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            .ifEmpty { usable }
         if (playable.isEmpty()) return null
         val target = TARGET_BITRATE_KBPS * 1000
         val filtered = playable.filter { it.averageBitrate <= target }
@@ -233,6 +245,8 @@ class NewPipeSource : SearchSource {
         const val MUSIC_FILTER = "music_songs"
         const val MAX_ITEMS = 15
         const val MAX_CANDIDATES = 4
+        const val MAX_PARALLEL_EXTRACTIONS = 3
+        const val EXTRACTION_TIMEOUT_MS = 20_000L
         const val DEFAULT_TITLE = "YouTube"
         const val INVIDIOUS_PREFIX = "invidious:"
         const val YOUTUBE_WATCH = "watch?v="

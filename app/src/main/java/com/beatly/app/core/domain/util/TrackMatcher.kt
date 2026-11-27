@@ -75,6 +75,18 @@ object TrackMatcher {
         return kotlin.math.abs(wantedSeconds!! - candidateSeconds!!) <= OFFICIAL_TOLERANCE_SECONDS
     }
 
+    /**
+     * Last resort, once no upload matches the length: the same title, artist and version with a
+     * longer intro or outro. Previews and short clips never qualify.
+     */
+    fun acceptsBackupDuration(wantedSeconds: Int?, candidateSeconds: Int?): Boolean {
+        if (durationMatches(wantedSeconds, candidateSeconds)) return true
+        val wanted = wantedSeconds!!
+        val candidate = candidateSeconds!!
+        if (candidate < MIN_FULL_SONG_SECONDS) return false
+        return kotlin.math.abs(wanted - candidate) <= minOf(BACKUP_TOLERANCE_SECONDS, wanted * 2 / 5)
+    }
+
     fun titleScore(a: String, b: String): Double {
         val wanted = tokens(a)
         val candidate = tokens(b)
@@ -107,11 +119,17 @@ object TrackMatcher {
     private fun tokens(value: String): Set<String> =
         normalize(value).split(' ').filter { it.isNotBlank() }.toSet()
 
-    private fun artistScore(wantedTitle: String, wanted: String, title: String, artist: String): Double =
-        if (wanted.isBlank() || normalize(wanted).replace(" ", "") == normalize(artist).replace(" ", "")) 1.0 else maxOf(
+    private fun artistScore(wantedTitle: String, wanted: String, title: String, artist: String): Double {
+        if (wanted.isBlank() || compact(wanted) == compact(artist)) return 1.0
+        val credited = maxOf(
             tokenContainment(wanted, artist),
             tokenContainment(wanted, withoutArtist(title, wantedTitle)),
         )
+        if (credited >= ARTIST_OK) return credited
+        // "A, B" or "A feat. B" is usually published on the channel of A alone.
+        val primary = wanted.split(PRIMARY_CREDIT).first()
+        return if (primary != wanted && isOfficialUpload(primary, artist)) 1.0 else credited
+    }
 
     private fun withoutArtist(title: String, artist: String): String {
         if (artist.isBlank()) return title
@@ -182,6 +200,9 @@ object TrackMatcher {
     const val DURATION_TOLERANCE_SECONDS = 20L
     private const val ARTIST_OK = 0.8
     private const val OFFICIAL_TOLERANCE_SECONDS = 75
+    private const val BACKUP_TOLERANCE_SECONDS = 90
+    private const val MIN_FULL_SONG_SECONDS = 60
+    private val PRIMARY_CREDIT = Regex("\\s*(?:,|;|\\s(?:feat\\.?|ft\\.?|featuring)\\s)\\s*", RegexOption.IGNORE_CASE)
     // Android's regex engine needs closing brackets escaped as well.
     private val BRACKETS = Regex("[\\(\\[\\{]([^\\(\\)\\[\\]\\{\\}]*)[\\)\\]\\}]")
     private val TRAILING_FEAT = Regex("\\s(?:feat\\.?|ft\\.|featuring)\\s[^\\(\\[\\-]*", RegexOption.IGNORE_CASE)

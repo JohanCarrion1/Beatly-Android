@@ -20,6 +20,8 @@ import kotlinx.coroutines.launch
 
 data class ArtistUiState(
     val isLoading: Boolean = false,
+    /** The page is already visible while the rest of the songs arrive. */
+    val isLoadingSongs: Boolean = false,
     val artist: Artist? = null,
     val topTracks: List<Track> = emptyList(),
     val albums: List<Album> = emptyList(),
@@ -49,11 +51,18 @@ class ArtistViewModel(
             // Popular songs first so the page opens fast; the full discography follows.
             val popular = networkResult { catalogRepository.artistTopTracks(artistId) }.orEmpty()
             if (loadedId != artistId) return@launch
-            if (artist != null && popular.isNotEmpty()) {
-                _uiState.update { it.copy(isLoading = false, artist = artist, topTracks = popular) }
+            var first = popular
+            if (artist != null) {
+                if (popular.isNotEmpty()) showSongs(artist, popular)
+                // The same matches the search screen shows, so the profile never looks emptier.
+                val matches = networkResult { catalogRepository.searchTracks(artist.name) }.orEmpty()
+                    .filter { ArtistFilter.belongsTo(it, artist.name, artist.id) }
+                if (loadedId != artistId) return@launch
+                first = merge(popular, matches)
+                showSongs(artist, first)
             }
             val everything = networkResult { catalogRepository.artistSongs(artistId) }.orEmpty()
-            val topTracks = (popular + everything).distinctBy { TrackMatcher.dedupeKey(it.title, "") }
+            val topTracks = merge(first, everything)
             val albums = runCatching { catalogRepository.artistAlbums(artistId) }
                 .getOrDefault(emptyList())
             val related = runCatching { catalogRepository.artistRelated(artistId) }
@@ -63,6 +72,7 @@ class ArtistViewModel(
             _uiState.update {
                 it.copy(
                     isLoading = false,
+                    isLoadingSongs = false,
                     artist = artist,
                     topTracks = topTracks,
                     albums = albums,
@@ -74,6 +84,15 @@ class ArtistViewModel(
             loadVideos(artist?.name)
         }
     }
+
+    private fun showSongs(artist: Artist, songs: List<Track>) {
+        _uiState.update {
+            it.copy(isLoading = false, isLoadingSongs = true, artist = artist, topTracks = songs)
+        }
+    }
+
+    private fun merge(first: List<Track>, more: List<Track>): List<Track> =
+        (first + more).distinctBy { TrackMatcher.dedupeKey(it.title, "") }.distinctBy { it.id }
 
     /** Best-effort music videos via the YouTube sources; hidden when nothing comes back. */
     private fun loadVideos(artistName: String?) {

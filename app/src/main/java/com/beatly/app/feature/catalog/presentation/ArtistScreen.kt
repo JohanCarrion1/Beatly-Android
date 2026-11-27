@@ -131,6 +131,27 @@ fun ArtistScreen(
 
                 }
 
+                if (state.isLoadingSongs) {
+                    item(key = "loading-songs") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(Dimens.SpaceMd),
+                            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CircularProgressIndicator(
+                                color = Primary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = "Cargando todas sus canciones…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = OnSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+
                 if (state.albums.isNotEmpty()) {
                     item(key = "discography") {
                         AlbumSection(

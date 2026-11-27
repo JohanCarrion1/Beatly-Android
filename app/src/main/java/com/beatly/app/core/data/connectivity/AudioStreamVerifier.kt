@@ -15,7 +15,7 @@ import kotlin.coroutines.resume
 /** Check a small GET range; a JSON error page or expired URL must not win the resolver race. */
 class AudioStreamVerifier(client: OkHttpClient) {
     private val client = client.newBuilder().cache(null)
-        .callTimeout(5, TimeUnit.SECONDS).build()
+        .callTimeout(10, TimeUnit.SECONDS).build()
 
     suspend fun isPlayable(track: Track): Boolean = suspendCancellableCoroutine { continuation ->
         val request = runCatching {

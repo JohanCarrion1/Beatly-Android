@@ -13,6 +13,7 @@ import com.beatly.app.core.domain.model.Genre
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.repository.CatalogRepository
+import com.beatly.app.core.domain.util.ArtistFilter
 import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.domain.util.networkResult
 import kotlinx.coroutines.async
@@ -106,14 +107,23 @@ class DeezerCatalogRepositoryImpl(
         // Dedupe por TÍTULO normalizado (todas son del mismo artista): la misma canción suele
         // repetirse en varios álbumes/compilados con el artista escrito distinto.
         val artistName = artist(artistId)?.name
-        val searched = if (artistName.isNullOrBlank()) emptyList() else {
-            trackPages { index -> api.search("artist:\"${artistName.replace("\"", "")}\"", TRACKS_LIMIT, index).data }
-                .filter { it.artist?.id?.toString() == artistId }
-                .mapNotNull { it.toTrack() }
-        }
+        val searched = if (artistName.isNullOrBlank()) emptyList() else songsByName(artistName, artistId)
         return (top + fromAlbums + searched)
             .distinctBy { TrackMatcher.dedupeKey(it.title, "") }
+            .distinctBy { it.id }
             .sortedByDescending { it.popularity ?: 0L }
+    }
+
+    /**
+     * What the search screen finds by name. Many artists have songs filed under a second profile or
+     * credited as a collaboration, so the profile cannot rely on the artist id alone.
+     */
+    private suspend fun songsByName(name: String, artistId: String): List<Track> {
+        val plain = name.replace("\"", "")
+        val exact = trackPages { index -> api.search("artist:\"$plain\"", TRACKS_LIMIT, index).data }
+        val free = trackPages(NAME_SEARCH_PAGES) { index -> api.search(plain, TRACKS_LIMIT, index).data }
+        return (exact + free).mapNotNull { it.toTrack() }
+            .filter { ArtistFilter.belongsTo(it, name, artistId) }
     }
 
     override suspend fun track(trackId: String): Track? =
@@ -142,9 +152,12 @@ class DeezerCatalogRepositoryImpl(
     override suspend fun albumTracks(albumId: String): List<Track> =
         trackPages { index -> api.albumTracks(albumId, TRACKS_LIMIT, index).data }.mapNotNull { it.toTrack() }
 
-    private suspend fun trackPages(fetch: suspend (Int) -> List<DeezerTrackDto>): List<DeezerTrackDto> {
+    private suspend fun trackPages(
+        maxPages: Int = 100,
+        fetch: suspend (Int) -> List<DeezerTrackDto>,
+    ): List<DeezerTrackDto> {
         val result = LinkedHashMap<Long, DeezerTrackDto>()
-        for (page in 0 until 100) {
+        for (page in 0 until maxPages) {
             val rows = runCatching { fetch(page * TRACKS_LIMIT) }.getOrNull() ?: break
             val before = result.size
             rows.forEach { row -> row.id?.let { result[it] = row } }
@@ -228,5 +241,6 @@ class DeezerCatalogRepositoryImpl(
         const val RADIO_LIMIT = 50
         const val TRACKS_LIMIT = 100
         const val ALBUM_FETCH_CONCURRENCY = 6
+        const val NAME_SEARCH_PAGES = 3
     }
 }

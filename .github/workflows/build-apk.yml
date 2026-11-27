@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 concurrency:
@@ -53,10 +53,25 @@ jobs:
           mkdir -p dist-apk
           cp app/build/outputs/apk/debug/app-debug.apk "dist-apk/Beatly-$BEATLY_VERSION.apk"
       - name: APK descargable
+        id: artefacto
         if: github.event_name != 'pull_request'
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Beatly-${{ env.BEATLY_VERSION }}-APK
           path: dist-apk/*.apk
           if-no-files-found: error
           retention-days: 7
+      # El espacio de artefactos de la cuenta se agota; Releases no cuenta para esa cuota.
+      - name: Publicar en Releases si Actions no tiene espacio
+        if: steps.artefacto.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          release_tag="v$BEATLY_VERSION"
+          if ! gh release view "$release_tag" >/dev/null 2>&1; then
+            gh release create "$release_tag" --target "$GITHUB_SHA" --prerelease \
+              --title "Beatly $BEATLY_VERSION" --notes "APK completo de Beatly $BEATLY_VERSION."
+          fi
+          gh release upload "$release_tag" "dist-apk/Beatly-$BEATLY_VERSION.apk" --clobber

@@ -100,6 +100,28 @@ class PlayableResolverTest {
         assertFalse(searched)
     }
 
+    @Test fun aLongerUploadOfTheSameSongIsOnlyTheLastResort() = runTest {
+        val longer = candidate(url = "https://longer").copy(durationSeconds = 380)
+        val resolver = PlayableResolver({ true })
+        assertNull(resolver.resolve(wanted, emptyList(), listOf({ longer })))
+        assertEquals("https://longer", resolver.resolve(
+            wanted, emptyList(), listOf({ longer }), backup = listOf({ longer }),
+        )?.audioUrl)
+        assertEquals("https://audio", resolver.resolve(
+            wanted, emptyList(), listOf({ candidate() }), backup = listOf({ longer }),
+        )?.audioUrl)
+    }
+
+    @Test fun theLastResortStillRejectsOtherSongsAndClips() = runTest {
+        val result = PlayableResolver({ true }).resolve(wanted, emptyList(), emptyList(), backup = listOf(
+            { candidate("Another Artist").copy(durationSeconds = 330) },
+            { candidate().copy(title = "Hello (Remix)", durationSeconds = 330) },
+            { candidate().copy(durationSeconds = 30) },
+            { candidate().copy(durationSeconds = 600) },
+        ))
+        assertNull(result)
+    }
+
     @Test fun providerErrorsDoNotCancelOtherProviders() = runTest {
         val result = PlayableResolver({ true }).resolve(wanted, emptyList(), listOf(
             { throw IllegalStateException("source unavailable") },

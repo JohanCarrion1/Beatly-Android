@@ -12,6 +12,8 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.beatly.app.MainActivity
@@ -24,6 +26,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.koin.android.ext.android.inject
@@ -57,7 +61,16 @@ class PlaybackService : MediaSessionService() {
                 setSmallIcon(com.beatly.app.R.drawable.ic_stat_beatly)
             },
         )
+        val loadErrors = object : DefaultLoadErrorHandlingPolicy() {
+            override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
+                if (generateSequence<Throwable>(loadErrorInfo.exception) { it.cause }.any { it is NoAudioException }) {
+                    C.TIME_UNSET
+                } else {
+                    super.getRetryDelayMsFor(loadErrorInfo)
+                }
+        }
         val mediaSourceFactory = DefaultMediaSourceFactory(audioCache.factory)
+            .setLoadErrorHandlingPolicy(loadErrors)
 
         val player = ExoPlayer.Builder(this)
             .setMediaSourceFactory(mediaSourceFactory)
@@ -93,7 +106,7 @@ class PlaybackService : MediaSessionService() {
                 cacheJob?.cancel()
                 val track = mediaItem?.localConfiguration?.uri?.toString()?.let(PlaybackRequest::decode)
                 if (track != null) cacheJob = scope.launch {
-                    kotlinx.coroutines.delay(5_000)
+                    delay(5_000)
                     val temporary = java.io.File(cacheDir, "prefetch-${track.id.hashCode()}.audio")
                     try {
                         audioCache.save(track, temporary)
@@ -117,17 +130,23 @@ class PlaybackService : MediaSessionService() {
                     return
                 }
                 val failedUrl = resolvedUrls.remove(track.id)
-                failedUrl?.let { failedUrls.add(it) }
+                // A dropped connection says nothing about the link: try it once more first.
+                val connectionDropped = attempt == 1 && failedUrl != null && error.errorCode in setOf(
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+                )
+                if (!connectionDropped) failedUrl?.let { failedUrls.add(it) }
                 val excluded = failedUrls.toSet()
                 LogPlayback.retry(track, error, attempt)
                 val position = player.currentPosition
                 val generation = playbackGeneration
                 refreshJob = scope.launch {
                     cacheJob?.cancel()
-                    cacheJob?.join()
+                    withTimeoutOrNull(CACHE_STOP_TIMEOUT_MS) { cacheJob?.join() }
+                    if (connectionDropped) delay(RECONNECT_DELAY_MS)
                     val playable = musicRepository.resolvePlayable(
                         track,
-                        forceRefresh = true,
+                        forceRefresh = !connectionDropped,
                         excludedAudioUrls = excluded,
                     )
                     if (playbackGeneration != generation || player.currentMediaItem?.mediaId != track.id) {
@@ -137,7 +156,8 @@ class PlaybackService : MediaSessionService() {
                         skipUnavailable(player, track)
                         return@launch
                     }
-                    audioCache.invalidate(track.id)
+                    // Keep what is already cached only when the very same link is being resumed.
+                    if (!connectionDropped || playable.audioUrl != failedUrl) audioCache.invalidate(track.id)
                     player.seekTo(position)
                     player.prepare()
                 }
@@ -216,5 +236,7 @@ class PlaybackService : MediaSessionService() {
     private companion object {
         const val MAX_ALTERNATE_STREAMS = 3
         const val MAX_SKIPS_IN_A_ROW = 3
+        const val CACHE_STOP_TIMEOUT_MS = 3_000L
+        const val RECONNECT_DELAY_MS = 1_500L
     }
 }

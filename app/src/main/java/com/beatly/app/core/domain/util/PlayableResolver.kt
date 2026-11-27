@@ -16,13 +16,18 @@ class PlayableResolver(
         direct: List<suspend () -> Track?>,
         search: List<suspend () -> Track?>,
         excludedAudioUrls: Set<String> = emptySet(),
-    ): Track? = race(wanted, direct, exactId = true, excludedAudioUrls = excludedAudioUrls)
-        ?: race(wanted, search, exactId = false, excludedAudioUrls = excludedAudioUrls)
+        backup: List<suspend () -> Track?> = emptyList(),
+    ): Track? = race(wanted, direct, Identity.SAME_ID, excludedAudioUrls)
+        ?: race(wanted, search, Identity.SAME_RECORDING, excludedAudioUrls)
+        ?: race(wanted, backup, Identity.SAME_SONG, excludedAudioUrls)
+
+    /** How much a candidate must prove. Title, artist and version are required for any search. */
+    private enum class Identity { SAME_ID, SAME_RECORDING, SAME_SONG }
 
     private suspend fun race(
         wanted: Track,
         providers: List<suspend () -> Track?>,
-        exactId: Boolean,
+        identity: Identity,
         excludedAudioUrls: Set<String>,
     ): Track? = coroutineScope {
         if (providers.isEmpty()) return@coroutineScope null
@@ -32,12 +37,18 @@ class PlayableResolver(
                 val result = withTimeoutOrNull(timeoutMs) {
                     networkResult {
                         val candidate = provider() ?: return@networkResult null
-                        val matches = exactId || (
+                        val matches = identity == Identity.SAME_ID || (
                             TrackMatcher.isMatch(wanted.title, candidate.title, wanted.artist, candidate.artist) &&
-                                TrackMatcher.acceptsDuration(
-                                    wanted.durationSeconds, candidate.durationSeconds,
-                                    wanted.artist, candidate.artist,
-                                )
+                                (
+                                    TrackMatcher.acceptsDuration(
+                                        wanted.durationSeconds, candidate.durationSeconds,
+                                        wanted.artist, candidate.artist,
+                                    ) || (
+                                        identity == Identity.SAME_SONG && TrackMatcher.acceptsBackupDuration(
+                                            wanted.durationSeconds, candidate.durationSeconds,
+                                        )
+                                        )
+                                    )
                             )
                         candidate.takeIf {
                             matches && !it.previewOnly && it.audioUrl.isNotBlank() &&
