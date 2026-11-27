@@ -1,7 +1,7 @@
 # Versiones y actualizaciones de Beatly
 
-La siguiente versión es **1.1.1** (código Android **2**). El paquete sigue siendo
-`com.beatly.app`. Las siguientes versiones son 1.1.2, 1.1.3, etc.
+La versión actual es **1.1.8** (código Android **9**), preparada sobre la rama
+`claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
 Para preparar cada versión siguiente:
@@ -13,17 +13,34 @@ python3 scripts/version.py --bump
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
 
+## 1.1.8
+
+- Identidad visual común para el launcher, sesión, arranque y notificaciones.
+- Reproductor con margen seguro y desplazamiento para pantallas pequeñas.
+- Letras automáticas de LRCLIB, línea activa, búsqueda por duración real y caché local.
+  Cuando la fuente solo ofrece texto se muestra sin tiempos; la disponibilidad varía.
+- Inicio con accesos a Tus me gusta, descargas, playlists, artistas y álbumes.
+- Mantiene la radio, recomendaciones y búsqueda estricta de la rama de 1.1.7.
+
+## 1.1.7
+
+- Buscar un artista muestra solo canciones interpretadas por él (incluye colaboraciones).
+- El comparador reconoce «feat.», «Remastered», nombres de álbum y videos oficiales con
+  introducción, y prueba videos normales cuando YouTube Music no tiene la canción.
+- Si una canción no tiene audio disponible, se avisa y pasa a la siguiente (máximo 3 seguidas).
+- Reproducción automática: radio por género, artistas parecidos y gustos guardados en el teléfono.
+
 ## Firma y descarga del APK
 
-Actions compila el APK `debug` con la firma automática de Android y no requiere
-secretos. Guarda el keystore debug en la caché `beatly-debug-signing-v1` para
-reutilizarlo en las siguientes compilaciones.
+Actions compila y valida un único APK `debug` con la clave fija versionada en
+`ci/beatly-debug.keystore`. Su certificado SHA-256 está fijado en
+`ci/signing-certificate.sha256`. La verificación rechaza una firma o paquete distintos
+antes de publicar. Las compilaciones locales usan esa misma clave por defecto.
 
-La primera instalación de este APK puede requerir desinstalar una versión
-firmada con una clave anterior. Android no permite actualizar entre firmas
-distintas. Si GitHub elimina la caché, la próxima compilación generará una
-firma nueva y también requerirá reinstalación. El APK de depuración sirve para
-instalación directa y pruebas; no es una publicación de Play Store.
+El instalador se entrega como único archivo del artefacto de Actions, con retención
+limitada a 7 días. Las instalaciones firmadas con esta misma clave se actualizan con
+un código Android mayor. La clave es de desarrollo y tiene los valores públicos
+estándar de Android; no requiere configurar secretos.
 
 ## Reproducción y verificación
 

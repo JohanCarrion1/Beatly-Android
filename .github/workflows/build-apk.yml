@@ -2,7 +2,7 @@ name: Beatly - APK verificado
 
 on:
   push:
-    branches: [main, codex/beatly-playback-updates]
+    branches: [main, claude/beatly-1.1.7]
   pull_request:
     branches: [main]
   workflow_dispatch:

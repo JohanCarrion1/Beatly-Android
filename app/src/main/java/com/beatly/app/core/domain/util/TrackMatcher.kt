@@ -11,10 +11,11 @@ object TrackMatcher {
         wantedArtist: String = "",
         candidateArtist: String = "",
     ): Boolean {
-        val recordingTitle = if (titleScore(wantedTitle, candidateTitle) >= MATCH_OK) candidateTitle
-            else withoutArtist(candidateTitle, wantedArtist)
-        if (versions(wantedTitle) != versions(recordingTitle)) return false
-        val title = titleScore(wantedTitle, recordingTitle)
+        val recordingTitle = recordingTitle(wantedTitle, candidateTitle, wantedArtist)
+        // "Song | En vivo" keeps its marker even though the suffix is not part of the name.
+        val suffixVersions = versions(candidateTitle.substringAfter(" | ", ""))
+        if (versions(wantedTitle) != versions(recordingTitle) + suffixVersions) return false
+        val title = titleScore(canonicalTitle(wantedTitle), canonicalTitle(recordingTitle))
         if (title < MATCH_OK) return false
         return wantedArtist.isBlank() ||
             artistScore(wantedTitle, wantedArtist, candidateTitle, candidateArtist) >= ARTIST_OK
@@ -27,13 +28,52 @@ object TrackMatcher {
         candidateArtist: String = "",
     ): Double {
         if (!isMatch(wantedTitle, candidateTitle, wantedArtist, candidateArtist)) return 0.0
-        return maxOf(titleScore(wantedTitle, candidateTitle),
-            titleScore(wantedTitle, withoutArtist(candidateTitle, wantedArtist))) * 0.6 +
+        val recording = recordingTitle(wantedTitle, candidateTitle, wantedArtist)
+        return titleScore(canonicalTitle(wantedTitle), canonicalTitle(recording)) * 0.6 +
             artistScore(wantedTitle, wantedArtist, candidateTitle, candidateArtist) * 0.4
     }
 
     fun dedupeKey(title: String, artist: String): String =
-        normalize(title) + "|" + normalize(artist)
+        normalize(canonicalTitle(title)) + "|" + normalize(artist)
+
+    /**
+     * The name of the song without the decoration each provider adds: "(feat. X)", "- Remastered
+     * 2011", "(From the film...)", "| Album name". Version markers (remix, live, cover...) stay.
+     */
+    fun canonicalTitle(title: String): String {
+        var text = title.substringBefore(" | ").substringBefore(" || ")
+        text = BRACKETS.replace(text) { match ->
+            if (isDecoration(match.groupValues[1])) " " else match.value
+        }
+        text = TRAILING_FEAT.replace(text, " ")
+        val dash = text.lastIndexOf(" - ")
+        if (dash > 0 && isDecoration(text.substring(dash + 3))) text = text.substring(0, dash)
+        return text.trim().ifBlank { title }
+    }
+
+    /** True when [uploader] is the artist's own channel ("Artist", "Artist - Topic", "ArtistVEVO"). */
+    fun isOfficialUpload(wantedArtist: String, uploader: String): Boolean {
+        val wanted = compact(wantedArtist)
+        if (wanted.isEmpty()) return false
+        val channel = compact(uploader)
+        return channel == wanted || channel == wanted + "music" || channel == wanted + "official" ||
+            channel == wanted + "oficial"
+    }
+
+    /**
+     * Official videos often add an intro or outro, so the artist's own channel gets a wider
+     * duration window than a stranger's upload.
+     */
+    fun acceptsDuration(
+        wantedSeconds: Int?,
+        candidateSeconds: Int?,
+        wantedArtist: String,
+        uploader: String,
+    ): Boolean {
+        if (durationMatches(wantedSeconds, candidateSeconds)) return true
+        if (!isOfficialUpload(wantedArtist, uploader)) return false
+        return kotlin.math.abs(wantedSeconds!! - candidateSeconds!!) <= OFFICIAL_TOLERANCE_SECONDS
+    }
 
     fun titleScore(a: String, b: String): Double {
         val wanted = tokens(a)
@@ -82,6 +122,40 @@ object TrackMatcher {
             .replace(" " + name.replace(" ", "") + " ", " ").trim()
     }
 
+    private fun compact(value: String): String = normalize(value).replace(" ", "")
+
+    private fun isDecoration(content: String): Boolean {
+        val words = rawTokens(content)
+        if (words.isEmpty()) return false
+        if (words.any { it in VERSION_WORDS }) return words.first() in FEAT_WORDS
+        return words.first() in FEAT_WORDS || words.first() == "from" ||
+            words.any { it in DECORATION_WORDS }
+    }
+
+    /**
+     * Video titles usually read "Artist A, Artist B - Song (Official Video)". Pick the part that
+     * names the song, but only discard a side that actually mentions the wanted artist.
+     */
+    private fun recordingTitle(wantedTitle: String, candidateTitle: String, wantedArtist: String): String {
+        val wanted = canonicalTitle(wantedTitle)
+        fun fits(value: String) = titleScore(wanted, canonicalTitle(value)) >= MATCH_OK
+        if (fits(candidateTitle)) return candidateTitle
+        if (wantedArtist.isBlank()) return candidateTitle
+        val clean = candidateTitle.substringBefore(" | ")
+        val parts = clean.split(DASHES)
+        if (parts.size >= 2) {
+            val head = parts.first()
+            val tail = parts.drop(1).joinToString(" - ")
+            if (tokenContainment(wantedArtist, head) >= ARTIST_OK) {
+                if (fits(tail)) return tail
+                val stripped = withoutArtist(tail, wantedArtist)
+                if (fits(stripped)) return stripped
+            }
+            if (tokenContainment(wantedArtist, tail) >= ARTIST_OK && fits(head)) return head
+        }
+        return withoutArtist(candidateTitle, wantedArtist)
+    }
+
     // Keep bracketed content: "(Cover)" and "(Live)" distinguish recordings.
     private fun rawTokens(value: String): List<String> {
         val text = Normalizer.normalize(value.lowercase(Locale.ROOT)
@@ -107,6 +181,17 @@ object TrackMatcher {
     const val MATCH_OK = 0.85
     const val DURATION_TOLERANCE_SECONDS = 20L
     private const val ARTIST_OK = 0.8
+    private const val OFFICIAL_TOLERANCE_SECONDS = 75
+    // Android's regex engine needs closing brackets escaped as well.
+    private val BRACKETS = Regex("[\\(\\[\\{]([^\\(\\)\\[\\]\\{\\}]*)[\\)\\]\\}]")
+    private val TRAILING_FEAT = Regex("\\s(?:feat\\.?|ft\\.|featuring)\\s[^\\(\\[\\-]*", RegexOption.IGNORE_CASE)
+    private val DASHES = Regex("\\s+[-–—]\\s+")
+    private val FEAT_WORDS = setOf("feat", "ft", "featuring", "con", "with", "prod")
+    private val DECORATION_WORDS = setOf(
+        "official", "oficial", "video", "videoclip", "audio", "lyrics", "lyric", "letra",
+        "visualizer", "remastered", "remaster", "remasterizado", "soundtrack", "bso",
+        "hd", "hq", "4k", "mv", "explicit", "clip",
+    )
     private val VERSION_WORDS = mapOf(
         "cover" to "cover", "karaoke" to "karaoke", "instrumental" to "instrumental",
         "remix" to "remix", "live" to "live", "acoustic" to "acoustic", "acustico" to "acoustic",

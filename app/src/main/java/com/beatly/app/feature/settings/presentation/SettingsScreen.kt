@@ -55,6 +55,7 @@ fun SettingsScreen(
     val enabledSources by viewModel.enabledSources.collectAsStateWithLifecycle()
     val invidiousInstances by viewModel.invidiousInstances.collectAsStateWithLifecycle()
     val jamendoClientId by viewModel.jamendoClientId.collectAsStateWithLifecycle()
+    val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
 
     val sources = remember {
         listOf(
@@ -129,6 +130,33 @@ fun SettingsScreen(
                 text = "Borrar todas las descargas",
                 color = if (downloadCount > 0) Primary else OnSurfaceVariant,
             )
+        }
+
+        SettingsDivider()
+
+        SectionHeader(
+            title = "Reproducción",
+            modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Reproducción automática",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Recomienda música del mismo género según lo que escuchas",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+            }
+            Switch(checked = autoplay, onCheckedChange = viewModel::setAutoplay)
         }
 
         SettingsDivider()

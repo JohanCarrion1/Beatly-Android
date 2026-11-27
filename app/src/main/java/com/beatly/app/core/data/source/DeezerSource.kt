@@ -41,6 +41,8 @@ class DeezerSource(
             album = album?.title,
             popularity = rank,
             previewOnly = true,
+            artistId = artist?.id?.toString(),
+            albumId = album?.id?.toString(),
         )
     }
 

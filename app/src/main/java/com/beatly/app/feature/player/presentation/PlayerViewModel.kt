@@ -46,6 +46,10 @@ class PlayerViewModel(
 
     fun toggleRepeat() = playerConnection.toggleRepeat()
 
+    fun setAutoplay(enabled: Boolean) = playerConnection.setAutoplay(enabled)
+
+    fun startRadio() = playerConnection.startRadioFromCurrent()
+
     fun seekToFraction(fraction: Float) {
         val duration = playerConnection.state.value.durationMs
         if (duration > 0L) {

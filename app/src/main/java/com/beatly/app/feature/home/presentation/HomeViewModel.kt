@@ -16,6 +16,8 @@ import com.beatly.app.core.domain.repository.LikeRepository
 import com.beatly.app.core.domain.repository.MusicRepository
 import com.beatly.app.core.domain.repository.PlaylistRepository
 import com.beatly.app.core.player.PlayerConnection
+import com.beatly.app.core.recommendation.RecommendationEngine
+import com.beatly.app.core.domain.util.networkResult
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -62,6 +64,7 @@ class HomeViewModel(
     private val likeRepository: LikeRepository,
     private val playlistRepository: PlaylistRepository,
     userPreferences: UserPreferences,
+    private val recommendationEngine: RecommendationEngine,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -87,37 +90,45 @@ class HomeViewModel(
         viewModelScope.launch {
             userPreferences.recentTracks
                 .map { rows -> rows.take(8).map { it.toTrack() } }
-                .distinctUntilChanged()
-                .collectLatest { history ->
-                    val seed = history.firstOrNull() ?: return@collectLatest
-                    val artists = catalogRepository.searchArtists(seed.artist)
-                    val artist = artists.firstOrNull {
-                        com.beatly.app.core.domain.util.TrackMatcher.normalize(it.name) ==
-                            com.beatly.app.core.domain.util.TrackMatcher.normalize(seed.artist)
-                    } ?: return@collectLatest
-                    val related = catalogRepository.artistRelated(artist.id).take(4)
-                    val albums = catalogRepository.searchAlbums(seed.artist).filter {
-                        com.beatly.app.core.domain.util.TrackMatcher.normalize(it.artistName.orEmpty()) ==
-                            com.beatly.app.core.domain.util.TrackMatcher.normalize(seed.artist)
-                    }
-                    val mixes = catalogRepository.searchPlaylists(seed.artist)
-                    _uiState.update { it.copy(artists = (listOf(artist) + related).distinctBy { row -> row.id }, albums = albums, mixes = mixes) }
-                    val heard = history.map { com.beatly.app.core.domain.util.TrackMatcher.dedupeKey(it.title, it.artist) }.toSet()
-                    val groups = coroutineScope {
-                        (listOf(artist) + related).map { candidate -> async {
-                            catalogRepository.artistTopTracks(candidate.id).take(10)
-                        } }.awaitAll()
-                    }
-                    val recommendations = (0 until 10).flatMap { index -> groups.mapNotNull { it.getOrNull(index) } }
-                        .distinctBy { com.beatly.app.core.domain.util.TrackMatcher.dedupeKey(it.title, it.artist) }
-                        .filter { com.beatly.app.core.domain.util.TrackMatcher.dedupeKey(it.title, it.artist) !in heard }
-                    if (recommendations.isNotEmpty()) _uiState.update {
-                        it.copy(sections = listOf(HomeSection("Porque escuchas ${seed.artist}", recommendations)) +
-                            it.sections.filterNot { section -> section.title.startsWith("Porque escuchas ") })
-                    }
-                }
+                // Refresh when the listener moves to another artist, not after every song.
+                .distinctUntilChanged { old, new -> old.firstOrNull()?.artist == new.firstOrNull()?.artist }
+                .collectLatest { history -> loadRecommendations(history) }
         }
     }
+
+    private suspend fun loadRecommendations(history: List<Track>) {
+        val latest = history.firstOrNull() ?: return
+        val personal = ArrayList<HomeSection>()
+        val forYou = networkResult {
+            // Seeds go oldest first: the last one defines the genre.
+            recommendationEngine.recommend(history.take(3).reversed(), history, count = 20)
+        }.orEmpty()
+        if (forYou.isNotEmpty()) personal += HomeSection("Porque escuchas ${latest.artist}", forYou)
+
+        val genre = networkResult { recommendationEngine.favouriteGenre() }
+        if (genre != null) {
+            val shown = forYou.map { it.id }.toSet()
+            val mix = networkResult { catalogRepository.genreChart(genre.id) }.orEmpty()
+                .filterNot { it.id in shown }.shuffled().take(20)
+            if (mix.isNotEmpty()) personal += HomeSection("Tu mix de ${genre.name}", mix)
+        }
+        if (personal.isNotEmpty()) {
+            _uiState.update {
+                it.copy(sections = personal + it.sections.filterNot { section -> section.isPersonal() })
+            }
+        }
+        val candidates = networkResult { catalogRepository.searchArtists(latest.artist) }.orEmpty()
+        val artist = com.beatly.app.core.domain.util.ArtistFilter.artistForQuery(latest.artist, candidates, history)
+        val albums = networkResult { catalogRepository.searchAlbums(latest.artist) }.orEmpty().filter {
+            com.beatly.app.core.domain.util.ArtistFilter.key(it.artistName.orEmpty()) ==
+                com.beatly.app.core.domain.util.ArtistFilter.key(latest.artist)
+        }
+        val mixes = networkResult { catalogRepository.searchPlaylists(latest.artist) }.orEmpty()
+        _uiState.update { it.copy(artists = listOfNotNull(artist), albums = albums, mixes = mixes) }
+    }
+
+    private fun HomeSection.isPersonal() =
+        title.startsWith("Porque escuchas ") || title.startsWith("Tu mix de ")
 
     fun load() {
         _uiState.update {
@@ -148,7 +159,7 @@ class HomeViewModel(
                     mixes = it.mixes.ifEmpty { mixes },
                     albums = it.albums.ifEmpty { albums },
                     isLoading = false,
-                    sections = it.sections.filter { section -> section.title.startsWith("Porque escuchas ") } + sections,
+                    sections = it.sections.filter { section -> section.isPersonal() } + sections,
                     error = if (sections.isEmpty()) "No se pudo cargar. Revisa tu conexión." else null,
                 )
             }
@@ -214,7 +225,6 @@ class HomeViewModel(
 
     private companion object {
         val SECTION_QUERIES = listOf(
-            "Hecho para ti" to "music",
             "Tendencias globales" to "top hits 2026",
             "Nuevos lanzamientos" to "new music 2026",
             "Populares ahora" to "popular songs 2026",

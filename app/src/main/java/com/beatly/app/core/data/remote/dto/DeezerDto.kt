@@ -74,6 +74,19 @@ data class DeezerAlbumFullDto(
     @SerialName("artist") val artist: DeezerArtistDto? = null,
     @SerialName("nb_tracks") val nbTracks: Int? = null,
     @SerialName("release_date") val releaseDate: String? = null,
+    @SerialName("genre_id") val genreId: Long? = null,
+    @SerialName("genres") val genres: DeezerGenreListDto? = null,
+)
+
+@Serializable
+data class DeezerGenreListDto(
+    @SerialName("data") val data: List<DeezerGenreDto> = emptyList(),
+)
+
+@Serializable
+data class DeezerGenreDto(
+    @SerialName("id") val id: Long? = null,
+    @SerialName("name") val name: String? = null,
 )
 
 @Serializable

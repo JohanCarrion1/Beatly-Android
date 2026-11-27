@@ -220,7 +220,7 @@ private fun HomeContent(
             TextButton(onClick = viewModel::load) { Text("Reintentar recomendaciones", color = Primary) }
         }
         if (uiState.artists.isNotEmpty()) item(key = "artists") {
-            ArtistSection("Tus artistas y similares", uiState.artists, { onArtistClick(it.id) })
+            ArtistSection("Tus artistas", uiState.artists, { onArtistClick(it.id) })
         }
         if (uiState.mixes.isNotEmpty()) item(key = "mixes") {
             PlaylistSection("Playlists para ti", uiState.mixes, { onCatalogPlaylistClick(it.id) })

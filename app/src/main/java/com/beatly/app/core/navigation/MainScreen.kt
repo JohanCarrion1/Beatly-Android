@@ -260,6 +260,8 @@ fun MainScreen(modifier: Modifier = Modifier) {
                     onBack = { navController.popBackStack() },
                     onItemClick = playerViewModel::playAt,
                     onRemove = playerViewModel::removeFromQueue,
+                    onAutoplayChange = playerViewModel::setAutoplay,
+                    onStartRadio = playerViewModel::startRadio,
                 )
             }
             composable(BeatlyDestinations.SETTINGS) {

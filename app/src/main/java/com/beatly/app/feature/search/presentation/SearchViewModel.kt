@@ -16,7 +16,10 @@ import com.beatly.app.core.domain.repository.CatalogRepository
 import com.beatly.app.core.domain.repository.LikeRepository
 import com.beatly.app.core.domain.repository.MusicRepository
 import com.beatly.app.core.domain.repository.PlaylistRepository
+import com.beatly.app.core.domain.util.ArtistFilter
 import com.beatly.app.core.domain.util.TrackMatcher
+import com.beatly.app.core.domain.util.networkResult
+import kotlin.coroutines.cancellation.CancellationException
 import com.beatly.app.core.player.PlayerConnection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -30,8 +33,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
-import java.text.Normalizer
-import java.util.Locale
 
 class SearchViewModel(
     private val musicRepository: MusicRepository,
@@ -62,10 +63,12 @@ class SearchViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     private var searchJob: Job? = null
+    private var moreJob: Job? = null
 
     fun onQueryChange(query: String) {
         _uiState.update { it.copy(query = query) }
         searchJob?.cancel()
+        moreJob?.cancel()
 
         if (query.isBlank()) {
             _uiState.update {
@@ -86,16 +89,26 @@ class SearchViewModel(
             return
         }
 
+        // Results of the previous query must never linger under the new one.
+        _uiState.update {
+            it.copy(
+                isLoading = true, isLoadingMore = false, tracks = emptyList(), artists = emptyList(),
+                albums = emptyList(), playlists = emptyList(), heroArtist = null,
+                heroSongs = emptyList(), error = null, page = 1, endReached = false,
+            )
+        }
         searchJob = viewModelScope.launch {
             delay(DEBOUNCE_MS)
-            runSearch(query, page = 1, reset = true)
+            runSearch(query)
         }
     }
 
     fun retry() {
         val query = _uiState.value.query
         if (query.isBlank()) return
-        viewModelScope.launch { runSearch(query, page = 1, reset = true) }
+        searchJob?.cancel()
+        moreJob?.cancel()
+        searchJob = viewModelScope.launch { runSearch(query) }
     }
 
     fun submitQuery() {
@@ -112,14 +125,20 @@ class SearchViewModel(
     fun loadMore() {
         val state = _uiState.value
         if (state.query.isBlank() || state.isLoading || state.isLoadingMore || state.endReached) return
-        viewModelScope.launch { runSearch(state.query, page = state.page + 1, reset = false) }
+        moreJob = viewModelScope.launch { runNextPage(state.query, state.page + 1) }
     }
 
     fun play(track: Track) {
         // Resolution happens inside PlayerConnection so playback starts on the very first tap.
-        val queue = _uiState.value.tracks.ifEmpty { listOf(track) }
-        val index = queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-        playerConnection.setQueue(queue, index)
+        val state = _uiState.value
+        val queue = state.visibleTracks.ifEmpty { listOf(track) }
+        if (state.heroArtist != null) {
+            // Artist search: keep playing that artist; autoplay takes over afterwards.
+            playerConnection.playTrack(track, queue)
+        } else {
+            // A single song: continue with similar music, not with unrelated search results.
+            playerConnection.playRadio(track, queue)
+        }
     }
 
     fun toggleSource(source: TrackSource) {
@@ -152,96 +171,120 @@ class SearchViewModel(
         }
     }
 
-    private suspend fun runSearch(query: String, page: Int, reset: Boolean) {
-        if (reset) {
-            _uiState.update { it.copy(isLoading = true, error = null, endReached = false) }
-        } else {
-            _uiState.update { it.copy(isLoadingMore = true) }
-        }
-
-        runCatching {
+    private suspend fun runSearch(query: String) {
+        _uiState.update { it.copy(isLoading = true, error = null, endReached = false) }
+        try {
             supervisorScope {
-                val tracksDeferred = async {
-                    runCatching { musicRepository.search(query, page) }
-                        .onFailure { android.util.Log.e("BeatlySearch", "Track search failed", it) }
-                        .getOrDefault(emptyList())
+                val sources = async {
+                    networkResult { musicRepository.search(query, 1) }.orEmpty()
                 }
-                val catalogDeferred = if (reset) {
-                    async {
-                        CatalogBundle(
-                            artists = runCatching { catalogRepository.searchArtists(query, 1) }
-                                .getOrDefault(emptyList()),
-                            albums = runCatching { catalogRepository.searchAlbums(query, 1) }
-                                .getOrDefault(emptyList()),
-                            playlists = runCatching { catalogRepository.searchPlaylists(query, 1) }
-                                .getOrDefault(emptyList()),
-                            tracks = runCatching { catalogRepository.searchTracks(query, 1) }
-                                .getOrDefault(emptyList()),
+                val artists = async { networkResult { catalogRepository.searchArtists(query, 1) }.orEmpty() }
+                val catalog = async { networkResult { catalogRepository.searchTracks(query, 1) }.orEmpty() }
+                val albums = async { networkResult { catalogRepository.searchAlbums(query, 1) }.orEmpty() }
+                val playlists = async { networkResult { catalogRepository.searchPlaylists(query, 1) }.orEmpty() }
+
+                val foundArtists = artists.await()
+                val catalogTracks = catalog.await()
+                val hero = ArtistFilter.artistForQuery(query, foundArtists, catalogTracks)
+                if (hero != null) {
+                    showArtist(query, hero, foundArtists, catalogTracks, albums.await(), playlists.await()) {
+                        sources.await()
+                    }
+                    sources.cancel()
+                } else {
+                    val results = sources.await()
+                    val merged = (catalogTracks + results).distinctSongs()
+                    // Artists unknown to the catalogue: if several songs are credited to exactly
+                    // what was typed, show only those.
+                    val wanted = ArtistFilter.key(query)
+                    val byName = merged.filter { ArtistFilter.key(it.artist.removeSuffix(" - Topic")) == wanted }
+                    val onlyArtist = byName.size >= MIN_NAME_MATCHES &&
+                        merged.none { ArtistFilter.key(it.title) == wanted }
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            tracks = if (onlyArtist) byName else merged,
+                            artists = foundArtists,
+                            albums = albums.await(),
+                            playlists = playlists.await(),
+                            page = 1,
+                            endReached = onlyArtist || results.isEmpty(),
                         )
                     }
-                } else {
-                    null
                 }
-                tracksDeferred.await() to catalogDeferred?.await()
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isLoadingMore = false,
+                    error = "No se pudo completar la búsqueda. Inténtalo de nuevo.",
+                )
+            }
+            android.util.Log.e("BeatlySearch", "Search failed for query='$query'", error)
         }
-            .onSuccess { (results, catalog) ->
-                _uiState.update { state ->
-                    // Deezer's catalog tracks go first (clean metadata of the artist's own
-                    // songs, Spotify-style); results from the audio sources are appended and
-                    // deduped.
-                    val merged = if (reset) {
-                        (catalog?.tracks.orEmpty() + results).distinctBy { it.songKey() }
-                    } else {
-                        (state.tracks + results).distinctBy { it.songKey() }
-                    }
-                    state.copy(
-                        isLoading = false,
-                        isLoadingMore = false,
-                        tracks = merged,
-                        heroSongs = if (reset) emptyList() else state.heroSongs,
-                        heroArtist = if (reset) catalog?.artists.orEmpty().bestArtistFor(query) else state.heroArtist,
-                        artists = catalog?.artists ?: state.artists,
-                        albums = catalog?.albums ?: state.albums,
-                        playlists = catalog?.playlists ?: state.playlists,
-                        error = null,
-                        page = page,
-                        endReached = results.isEmpty(),
-                    )
-                }
-
-                // Como YouTube Music: si la búsqueda corresponde a un artista, se traen TODAS
-                // sus canciones (discografía completa) y se colocan juntas al inicio de la lista.
-                val hero = catalog?.artists.orEmpty().bestArtistFor(query)
-                if (reset && hero != null) {
-                    viewModelScope.launch {
-                        val songs = runCatching { catalogRepository.artistSongs(hero.id) }
-                            .getOrDefault(emptyList())
-                        if (songs.isEmpty()) return@launch
-                        _uiState.update { state ->
-                            if (state.heroArtist?.id != hero.id) {
-                                state
-                            } else {
-                                state.copy(
-                                    heroSongs = songs,
-                                    tracks = (songs + state.tracks).distinctBy { it.songKey() },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            .onFailure { error ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isLoadingMore = false,
-                        error = "No se pudo completar la búsqueda. Inténtalo de nuevo.",
-                    )
-                }
-                android.util.Log.e("BeatlySearch", "Search failed for query='$query'", error)
-            }
     }
+
+    /**
+     * Artist search: ONLY songs performed by that artist, first the popular ones and then the
+     * whole discography. The generic sources are used only when the catalogue has nothing.
+     */
+    private suspend fun showArtist(
+        query: String,
+        hero: Artist,
+        artists: List<Artist>,
+        catalogTracks: List<Track>,
+        albums: List<Album>,
+        playlists: List<CatalogPlaylist>,
+        otherSources: suspend () -> List<Track>,
+    ) {
+        val top = networkResult { catalogRepository.artistTopTracks(hero.id) }.orEmpty()
+        val first = (top + catalogTracks.filter { ArtistFilter.belongsTo(it, hero.name, hero.id) })
+            .distinctBy { TrackMatcher.dedupeKey(it.title, "") }
+        _uiState.update {
+            it.copy(
+                isLoading = false,
+                // Blocks pagination while the discography is on its way.
+                isLoadingMore = true,
+                endReached = true,
+                tracks = first,
+                heroSongs = first,
+                heroArtist = hero,
+                artists = artists,
+                albums = albums.filter { album -> album.artistId == hero.id },
+                playlists = playlists,
+                page = 1,
+            )
+        }
+        val everything = networkResult { catalogRepository.artistSongs(hero.id) }.orEmpty()
+        var songs = (first + everything).distinctBy { TrackMatcher.dedupeKey(it.title, "") }
+        if (songs.isEmpty()) {
+            songs = otherSources().filter { ArtistFilter.belongsTo(it, hero.name) }.distinctSongs()
+        }
+        if (_uiState.value.query != query) return
+        _uiState.update { it.copy(isLoadingMore = false, tracks = songs, heroSongs = songs) }
+    }
+
+    private suspend fun runNextPage(query: String, page: Int) {
+        _uiState.update { it.copy(isLoadingMore = true) }
+        val results = networkResult { musicRepository.search(query, page) }.orEmpty()
+        _uiState.update { state ->
+            if (state.query != query) return@update state
+            val merged = (state.tracks + results).distinctSongs()
+            state.copy(
+                isLoadingMore = false,
+                tracks = merged,
+                page = page,
+                endReached = merged.size == state.tracks.size,
+            )
+        }
+    }
+
+    /** The same song coming from two sources counts once; list keys must also stay unique. */
+    private fun List<Track>.distinctSongs(): List<Track> =
+        distinctBy { TrackMatcher.dedupeKey(it.title, it.artist) }.distinctBy { it.id }
 
     /** Reproduce TODAS las canciones del artista encontrado (como YouTube Music). */
     fun playArtist() {
@@ -257,40 +300,9 @@ class SearchViewModel(
         playerConnection.setQueue(queue, queue.indices.random())
     }
 
-    /**
-     * The same song found by both Deezer's catalog and the audio sources counts once.
-     * [TrackMatcher.dedupeKey] normalizes the title ("Song (Official Video)" == "Song"), so
-     * variants of the same track no longer appear separated in the results.
-     */
-    private fun Track.songKey(): String = TrackMatcher.dedupeKey(title, artist)
-
-    /** Only promote a catalog artist when the typed query names that artist. */
-    private fun List<Artist>.bestArtistFor(query: String): Artist? {
-        val normalizedQuery = query.searchKey()
-        return asSequence()
-            .filter { candidate ->
-                val name = candidate.name.searchKey()
-                name.isNotBlank() && (normalizedQuery.contains(name) || name.contains(normalizedQuery))
-            }
-            .sortedWith(compareByDescending<Artist> { it.name.searchKey() == normalizedQuery }.thenByDescending { it.fanCount })
-            .firstOrNull()
-    }
-
-    private fun String.searchKey(): String = Normalizer.normalize(this, Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "")
-        .lowercase(Locale.ROOT)
-        .replace(Regex("[^a-z0-9 ]"), " ")
-        .trim()
-
-    private data class CatalogBundle(
-        val artists: List<Artist>,
-        val albums: List<Album>,
-        val playlists: List<CatalogPlaylist>,
-        val tracks: List<Track>,
-    )
-
     private companion object {
         const val DEBOUNCE_MS = 400L
         const val STOP_TIMEOUT_MS = 5_000L
+        const val MIN_NAME_MATCHES = 3
     }
 }

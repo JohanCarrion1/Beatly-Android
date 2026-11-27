@@ -36,6 +36,13 @@ class SettingsViewModel(
     val jamendoClientId: StateFlow<String> = userPreferences.jamendoClientId
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), "")
 
+    val autoplay: StateFlow<Boolean> = userPreferences.autoplayEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
+    fun setAutoplay(enabled: Boolean) {
+        viewModelScope.launch { userPreferences.setAutoplay(enabled) }
+    }
+
     val appVersion: String = BuildConfig.VERSION_NAME
 
     fun setSourceEnabled(source: TrackSource, enabled: Boolean) {
