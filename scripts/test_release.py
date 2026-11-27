@@ -2,9 +2,19 @@ from pathlib import Path
 import tempfile
 import unittest
 import version
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
+from verify_apk import verify_certificate
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_previous_installation_certificate_is_required(self):
+        pinned = (Path(__file__).resolve().parents[1] / "ci" / "signing-certificate.sha256").read_text().strip()
+        verify_certificate(pinned, pinned)
+        with self.assertRaises(ValueError):
+            verify_certificate("0" * 64, pinned)
+
+
     def test_sequence_increments_patch_and_android_code_together(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "version.properties"

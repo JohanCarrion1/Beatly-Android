@@ -10,12 +10,19 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from version import read_version
 
 
+def verify_certificate(actual, expected):
+    normalized = expected.strip().replace(":", "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", normalized) or actual.lower() != normalized:
+        raise ValueError("APK signing certificate changed: this build cannot update the installed Beatly app.")
+
+
 def verify(apk):
     tools = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"]) / "build-tools" / "35.0.0"
     certs = subprocess.check_output([str(tools / "apksigner"), "verify", "--print-certs", str(apk)], text=True)
     digest = re.search(r"certificate SHA-256 digest: ([0-9a-f]+)", certs)
     if not digest:
         raise ValueError("APK has no verifiable signing certificate.")
+    verify_certificate(digest.group(1), (ROOT / "ci" / "signing-certificate.sha256").read_text())
     badging = subprocess.check_output([str(tools / "aapt"), "dump", "badging", str(apk)], text=True)
     package = re.search(r"package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging)
     name, code = read_version()

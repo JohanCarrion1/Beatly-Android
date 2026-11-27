@@ -21,6 +21,7 @@ val beatlyVersion = Properties().apply {
     rootProject.file("version.properties").inputStream().use { load(it) }
 }
 val beatlySigningPath = System.getenv("BEATLY_KEYSTORE_PATH").orEmpty()
+    .ifBlank { rootProject.file("ci/beatly-debug.keystore").absolutePath }
 
 android {
     namespace = "com.beatly.app"
@@ -77,9 +78,9 @@ android {
         signingConfigs {
             create("permanent") {
                 storeFile = file(beatlySigningPath)
-                storePassword = System.getenv("BEATLY_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("BEATLY_KEY_ALIAS")
-                keyPassword = System.getenv("BEATLY_KEY_PASSWORD")
+                storePassword = System.getenv("BEATLY_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("BEATLY_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("BEATLY_KEY_PASSWORD") ?: "android"
             }
         }
     }
