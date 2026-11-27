@@ -1,1 +1,1 @@
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@color/ic_launcher_background"/><foreground android:drawable="@drawable/ic_launcher_symbol"/><monochrome android:drawable="@drawable/ic_stat_beatly"/></adaptive-icon>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@drawable/beatly_icon_background"/><foreground android:drawable="@drawable/ic_launcher_symbol"/><monochrome android:drawable="@drawable/ic_launcher_monochrome"/></adaptive-icon>
