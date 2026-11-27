@@ -8,6 +8,9 @@ import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.repository.CatalogRepository
 import com.beatly.app.core.domain.repository.MusicRepository
+import com.beatly.app.core.domain.util.ArtistFilter
+import com.beatly.app.core.domain.util.TrackMatcher
+import com.beatly.app.core.domain.util.networkResult
 import com.beatly.app.core.player.PlayerConnection
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,15 +46,20 @@ class ArtistViewModel(
 
         viewModelScope.launch {
             val artist = runCatching { catalogRepository.artist(artistId) }.getOrNull()
-            // artistSongs = Deezer top chart, falling back to the artist's own releases so the
-            // page always lists every song of the artist, even small ones without a chart.
-            val topTracks = runCatching { catalogRepository.artistSongs(artistId) }
-                .getOrDefault(emptyList())
+            // Popular songs first so the page opens fast; the full discography follows.
+            val popular = networkResult { catalogRepository.artistTopTracks(artistId) }.orEmpty()
+            if (loadedId != artistId) return@launch
+            if (artist != null && popular.isNotEmpty()) {
+                _uiState.update { it.copy(isLoading = false, artist = artist, topTracks = popular) }
+            }
+            val everything = networkResult { catalogRepository.artistSongs(artistId) }.orEmpty()
+            val topTracks = (popular + everything).distinctBy { TrackMatcher.dedupeKey(it.title, "") }
             val albums = runCatching { catalogRepository.artistAlbums(artistId) }
                 .getOrDefault(emptyList())
             val related = runCatching { catalogRepository.artistRelated(artistId) }
                 .getOrDefault(emptyList())
 
+            if (loadedId != artistId) return@launch
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -73,7 +81,9 @@ class ArtistViewModel(
         viewModelScope.launch {
             val results = runCatching { musicRepository.search("$artistName video") }
                 .getOrDefault(emptyList())
-            val videos = results.filter { it.source == TrackSource.INVIDIOUS }.take(MAX_VIDEOS)
+            val videos = results
+                .filter { it.source == TrackSource.INVIDIOUS && ArtistFilter.belongsTo(it, artistName) }
+                .take(MAX_VIDEOS)
             if (videos.isNotEmpty()) {
                 _uiState.update { it.copy(videos = videos) }
             }

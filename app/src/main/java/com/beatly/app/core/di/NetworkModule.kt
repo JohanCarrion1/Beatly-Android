@@ -69,6 +69,7 @@ val networkModule = module {
             .callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             .connectionPool(ConnectionPool(4, 5, java.util.concurrent.TimeUnit.MINUTES))
             .followRedirects(true)
+            .addInterceptor(com.beatly.app.core.data.remote.DeezerQuotaInterceptor())
             .addInterceptor(
                 HttpLoggingInterceptor().apply {
                     level = if (BuildConfig.DEBUG) {

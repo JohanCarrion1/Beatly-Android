@@ -16,7 +16,9 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.beatly.app.MainActivity
 import com.beatly.app.core.common.NetworkConstants
+import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.domain.repository.MusicRepository
+import com.beatly.app.core.recommendation.RecommendationEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +42,11 @@ class PlaybackService : MediaSessionService() {
     private val retryCounts = ConcurrentHashMap<String, Int>()
     private var refreshJob: Job? = null
     private var playbackGeneration = 0L
+    private val recommendations: RecommendationEngine by inject()
+    private val preferences: UserPreferences by inject()
+    private val registry: TrackRegistry by inject()
+    private var radio: RadioController? = null
+    private var skippedInARow = 0
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
@@ -65,7 +72,14 @@ class PlaybackService : MediaSessionService() {
             )
             .build()
 
+        radio = RadioController(player, scope, recommendations, preferences, registry)
+            .also { player.addListener(it) }
+
         player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) skippedInARow = 0
+            }
+
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                 playbackGeneration++
                 refreshJob?.cancel()
@@ -93,7 +107,10 @@ class PlaybackService : MediaSessionService() {
                 val item = player.currentMediaItem ?: return
                 val track = item.localConfiguration?.uri?.toString()?.let(PlaybackRequest::decode) ?: return
                 val attempt = retryCounts.merge(track.id, 1, Int::plus) ?: return
-                if (attempt > MAX_ALTERNATE_STREAMS) return
+                if (attempt > MAX_ALTERNATE_STREAMS) {
+                    skipUnavailable(player, track)
+                    return
+                }
                 val failedUrl = resolvedUrls.remove(track.id)
                 failedUrl?.let { failedUrls.add(it) }
                 val excluded = failedUrls.toSet()
@@ -108,8 +125,13 @@ class PlaybackService : MediaSessionService() {
                         forceRefresh = true,
                         excludedAudioUrls = excluded,
                     )
-                    if (playbackGeneration != generation || player.currentMediaItem?.mediaId != track.id ||
-                        (playable.audioUrl.isBlank() && playable.localUri.isNullOrBlank())) return@launch
+                    if (playbackGeneration != generation || player.currentMediaItem?.mediaId != track.id) {
+                        return@launch
+                    }
+                    if (playable.audioUrl.isBlank() && playable.localUri.isNullOrBlank()) {
+                        skipUnavailable(player, track)
+                        return@launch
+                    }
                     audioCache.invalidate(track.id)
                     player.seekTo(position)
                     player.prepare()
@@ -120,6 +142,21 @@ class PlaybackService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent())
             .build()
+    }
+
+    /** A song without audio must not freeze the queue: say so and move on (a few times at most). */
+    private fun skipUnavailable(player: Player, track: com.beatly.app.core.domain.model.Track) {
+        if (!player.hasNextMediaItem() || skippedInARow >= MAX_SKIPS_IN_A_ROW) return
+        skippedInARow++
+        android.widget.Toast.makeText(
+            this,
+            "\"${track.title}\" no está disponible. Pasando a la siguiente.",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+        radio?.ignoreNextSkip = true
+        player.seekToNextMediaItem()
+        player.prepare()
+        player.play()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
@@ -173,5 +210,6 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val MAX_ALTERNATE_STREAMS = 3
+        const val MAX_SKIPS_IN_A_ROW = 3
     }
 }

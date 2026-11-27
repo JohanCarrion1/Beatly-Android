@@ -37,7 +37,7 @@ class MusicRepositoryImpl(
 ) : MusicRepository {
     private data class CachedStream(val track: Track, val expiresAt: Long)
     private val streams = ConcurrentHashMap<String, CachedStream>()
-    private val resolver = PlayableResolver(verifier::isPlayable)
+    private val resolver = PlayableResolver(verifier::isPlayable, timeoutMs = 24_000L)
 
     override suspend fun search(query: String, page: Int): List<Track> {
         if (query.isBlank()) return emptyList()
@@ -104,7 +104,7 @@ class MusicRepositoryImpl(
                 archive?.let { source -> add { source.resolveById(track.id.removePrefix("archive:")) } }
             }
         }
-        val query = track.artist + " " + track.title
+        val query = track.artist + " " + TrackMatcher.canonicalTitle(track.title)
         val search = buildList<suspend () -> Track?> {
             newPipe?.let { source -> add { source.resolveFullAudio(track) { candidate ->
                 candidate.audioUrl !in excludedAudioUrls && verifier.isPlayable(candidate)
@@ -120,12 +120,12 @@ class MusicRepositoryImpl(
                 }
             }
         }
-        val playable = withTimeoutOrNull(30_000L) {
+        val playable = withTimeoutOrNull(40_000L) {
             resolver.resolve(track, direct, search, excludedAudioUrls)
         }
             ?: return track.copy(audioUrl = "", previewOnly = false)
         // Signed media URLs are transient. Persist catalogue descriptors, not these URLs.
-        streams[track.id] = CachedStream(playable, System.currentTimeMillis() + 5 * 60_000L)
+        streams[track.id] = CachedStream(playable, System.currentTimeMillis() + 30 * 60_000L)
         return playable
     }
 }

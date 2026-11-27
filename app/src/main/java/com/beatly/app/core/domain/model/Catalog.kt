@@ -28,6 +28,9 @@ data class Album(
     val releaseDate: String? = null,
 )
 
+/** A catalogue (Deezer) music genre. */
+data class Genre(val id: Long, val name: String)
+
 /** A public playlist as returned by the catalog (Deezer). */
 data class CatalogPlaylist(
     val id: String,

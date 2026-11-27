@@ -33,6 +33,7 @@ import kotlinx.serialization.json.Json
 class PlayerConnection(
     private val context: Context,
     private val userPreferences: UserPreferences,
+    private val registry: TrackRegistry,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -44,8 +45,17 @@ class PlayerConnection(
     private var connecting = false
     private var pendingAction: ((MediaController) -> Unit)? = null
     private var lastQueueSignature: String? = null
-    private val knownTracks = HashMap<String, Track>()
+    private var autoplay = true
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    init {
+        scope.launch {
+            userPreferences.autoplayEnabled.collect { enabled ->
+                autoplay = enabled
+                _state.update { it.copy(autoplayEnabled = enabled) }
+            }
+        }
+    }
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -54,7 +64,7 @@ class PlayerConnection(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             _state.update { it.copy(errorMessage = null) }
-            mediaItem?.mediaId?.let(knownTracks::get)?.let(::rememberRecent)
+            mediaItem?.mediaId?.let { registry[it] }?.let(::rememberRecent)
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -128,6 +138,37 @@ class PlayerConnection(
         }
     }
 
+    /**
+     * Spotify-style tap on a single song: play it and let autoplay continue with similar music.
+     * With autoplay off, [fallbackQueue] is played as before.
+     */
+    fun playRadio(track: Track, fallbackQueue: List<Track> = listOf(track)) {
+        if (autoplay) setQueue(listOf(track)) else playTrack(track, fallbackQueue)
+    }
+
+    /** Replaces what comes next with songs similar to the current one. */
+    fun startRadioFromCurrent() {
+        val mediaController = controller ?: return
+        scope.launch {
+            userPreferences.setAutoplay(true)
+            val current = mediaController.currentMediaItemIndex
+            if (mediaController.repeatMode != Player.REPEAT_MODE_OFF) {
+                mediaController.repeatMode = Player.REPEAT_MODE_OFF
+                userPreferences.setRepeat(Player.REPEAT_MODE_OFF)
+            }
+            if (current + 1 < mediaController.mediaItemCount) {
+                mediaController.removeMediaItems(current + 1, mediaController.mediaItemCount)
+            }
+            // In shuffle mode earlier rows can still come next, so the radio replaces them too.
+            if (mediaController.shuffleModeEnabled && current > 0) mediaController.removeMediaItems(0, current)
+            mediaController.play()
+        }
+    }
+
+    fun setAutoplay(enabled: Boolean) {
+        scope.launch { userPreferences.setAutoplay(enabled) }
+    }
+
     fun addToQueue(track: Track) {
         withController { mediaController ->
             registerTracks(listOf(track))
@@ -144,9 +185,7 @@ class PlayerConnection(
         mediaController.play()
     }
 
-    private fun registerTracks(tracks: List<Track>) {
-        tracks.forEach { knownTracks[it.id] = it }
-    }
+    private fun registerTracks(tracks: List<Track>) = registry.register(tracks)
 
     private fun rememberRecent(track: Track) {
         scope.launch { userPreferences.addRecentTrack(RecentTrack.from(track)) }
@@ -241,7 +280,7 @@ class PlayerConnection(
                 title = metadata?.title?.toString(),
                 artist = metadata?.artist?.toString(),
                 artworkUrl = metadata?.artworkUri?.toString(),
-                currentTrack = mediaItem?.mediaId?.let(knownTracks::get),
+                currentTrack = mediaItem?.mediaId?.let { id -> registry[id] },
                 errorMessage = if (player.isPlaying) null else it.errorMessage,
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
@@ -282,14 +321,18 @@ class PlayerConnection(
         for (index in 0 until count) {
             val item = player.getMediaItemAt(index)
             val metadata = item.mediaMetadata
-            val uri = item.localConfiguration?.uri?.toString() ?: continue
+            val known = registry[item.mediaId]
+            // Songs appended by the service may reach this controller without their URI.
+            val uri = item.localConfiguration?.uri?.toString()
+                ?: known?.let { it.localUri?.takeIf(String::isNotBlank) ?: PlaybackRequest.encode(it) }
+                ?: continue
             items += PersistedTrack(
                 id = item.mediaId,
                 title = metadata.title?.toString().orEmpty(),
                 artist = metadata.artist?.toString().orEmpty(),
                 uri = uri,
                 artwork = metadata.artworkUri?.toString(),
-                track = knownTracks[item.mediaId] ?: PlaybackRequest.decode(uri),
+                track = known ?: PlaybackRequest.decode(uri),
             )
         }
         if (items.isEmpty()) return

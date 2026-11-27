@@ -62,3 +62,26 @@ class TrackMatcherTest {
         assertNotEquals(TrackMatcher.dedupeKey("Hello", "Adele"), TrackMatcher.dedupeKey("Hello (Cover)", "Adele"))
     }
 }
+
+class TrackMatcherDecorationTest {
+    @Test fun featuringAndRemasterLabelsDoNotMakeASongUnavailable() {
+        assertTrue(TrackMatcher.isMatch("Despacito (feat. Daddy Yankee)", "Despacito", "Luis Fonsi", "Luis Fonsi"))
+        assertTrue(TrackMatcher.isMatch("Despacito", "Luis Fonsi - Despacito ft. Daddy Yankee", "Luis Fonsi", "LuisFonsiVEVO"))
+        assertTrue(TrackMatcher.isMatch("Africa - Remastered 2018", "Africa", "Toto", "Toto"))
+        assertTrue(TrackMatcher.isMatch("Dákiti", "Bad Bunny, Jhayco - Dákiti (Video Oficial)", "Bad Bunny", "Bad Bunny"))
+        assertTrue(TrackMatcher.isMatch("Efecto", "Bad Bunny - Efecto (360° Visualizer) | Un Verano Sin Ti", "Bad Bunny", "Bad Bunny"))
+    }
+
+    @Test fun decorationCleanupStillRejectsOtherRecordings() {
+        assertFalse(TrackMatcher.isMatch("Despacito", "Despacito (Remix) (feat. Justin Bieber)", "Luis Fonsi", "Luis Fonsi"))
+        assertFalse(TrackMatcher.isMatch("Hello", "Adele - Hello | En Vivo", "Adele", "Adele"))
+        assertFalse(TrackMatcher.isMatch("Africa", "Africa - Live", "Toto", "Toto"))
+        assertFalse(TrackMatcher.isMatch("Song (Part 2)", "Song (Part 1)", "Artist", "Artist"))
+    }
+
+    @Test fun onlyTheArtistsOwnUploadMayHaveALongIntro() {
+        assertTrue(TrackMatcher.acceptsDuration(200, 250, "Bad Bunny", "Bad Bunny - Topic"))
+        assertFalse(TrackMatcher.acceptsDuration(200, 250, "Bad Bunny", "Random Uploads"))
+        assertFalse(TrackMatcher.acceptsDuration(200, 400, "Bad Bunny", "Bad Bunny"))
+    }
+}

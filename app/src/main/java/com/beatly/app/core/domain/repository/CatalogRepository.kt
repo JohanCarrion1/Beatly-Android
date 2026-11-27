@@ -3,6 +3,7 @@ package com.beatly.app.core.domain.repository
 import com.beatly.app.core.domain.model.Album
 import com.beatly.app.core.domain.model.Artist
 import com.beatly.app.core.domain.model.CatalogPlaylist
+import com.beatly.app.core.domain.model.Genre
 import com.beatly.app.core.domain.model.Track
 
 /**
@@ -27,6 +28,14 @@ interface CatalogRepository {
      * what makes the artist page list all of their songs (Spotify-style).
      */
     suspend fun artistSongs(artistId: String): List<Track>
+
+    /** Recommendation signals. */
+    suspend fun track(trackId: String): Track?
+    suspend fun artistRadio(artistId: String): List<Track>
+    suspend fun genreChart(genreId: Long): List<Track>
+
+    /** Genres of an album; null when the lookup failed (so it can be retried later). */
+    suspend fun albumGenres(albumId: String): List<Genre>?
 
     suspend fun album(albumId: String): Album?
     suspend fun albumTracks(albumId: String): List<Track>

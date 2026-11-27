@@ -9,10 +9,12 @@ import com.beatly.app.core.data.remote.dto.DeezerTrackListResponse
 import com.beatly.app.core.domain.model.Album
 import com.beatly.app.core.domain.model.Artist
 import com.beatly.app.core.domain.model.CatalogPlaylist
+import com.beatly.app.core.domain.model.Genre
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.repository.CatalogRepository
 import com.beatly.app.core.domain.util.TrackMatcher
+import com.beatly.app.core.domain.util.networkResult
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -93,7 +95,9 @@ class DeezerCatalogRepositoryImpl(
                     semaphore.withPermit {
                         trackPages { index -> api.albumTracks(album.id, TRACKS_LIMIT, index).data }
                             .filter { it.artist?.id?.toString() == artistId }
-                            .mapNotNull { it.toTrack()?.copy(artworkUrl = album.coverUrl, album = album.title) }
+                            .mapNotNull {
+                                it.toTrack()?.copy(artworkUrl = album.coverUrl, album = album.title, albumId = album.id)
+                            }
                     }
                 }
             }.awaitAll()
@@ -110,6 +114,26 @@ class DeezerCatalogRepositoryImpl(
         return (top + fromAlbums + searched)
             .distinctBy { TrackMatcher.dedupeKey(it.title, "") }
             .sortedByDescending { it.popularity ?: 0L }
+    }
+
+    override suspend fun track(trackId: String): Track? =
+        networkResult { api.track(trackId).toTrack() }
+
+    override suspend fun artistRadio(artistId: String): List<Track> =
+        networkResult { api.artistRadio(artistId, RADIO_LIMIT).data.mapNotNull { it.toTrack() } }.orEmpty()
+
+    override suspend fun genreChart(genreId: Long): List<Track> =
+        networkResult { api.chartTracks(genreId, RADIO_LIMIT).data.mapNotNull { it.toTrack() } }.orEmpty()
+
+    override suspend fun albumGenres(albumId: String): List<Genre>? = networkResult {
+        val dto = api.album(albumId)
+        // A quota/error payload has no id: report it as unknown so it is not cached.
+        if (dto.id == null) return@networkResult null
+        val listed = dto.genres?.data.orEmpty().mapNotNull { genre ->
+            val id = genre.id?.takeIf { it > 0 } ?: return@mapNotNull null
+            Genre(id, genre.name.orEmpty())
+        }
+        listed.ifEmpty { listOfNotNull(dto.genreId?.takeIf { it > 0 }?.let { Genre(it, "") }) }
     }
 
     override suspend fun album(albumId: String): Album? =
@@ -190,6 +214,8 @@ class DeezerCatalogRepositoryImpl(
             album = album?.title,
             popularity = rank,
             previewOnly = true,
+            artistId = artist?.id?.toString(),
+            albumId = album?.id?.toString(),
         )
     }
 
@@ -199,6 +225,7 @@ class DeezerCatalogRepositoryImpl(
         const val ALBUMS_PAGE_SIZE = 100
         const val ALBUMS_MAX_PAGES = 10
         const val RELATED_LIMIT = 20
+        const val RADIO_LIMIT = 50
         const val TRACKS_LIMIT = 100
         const val ALBUM_FETCH_CONCURRENCY = 6
     }

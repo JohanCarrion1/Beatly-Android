@@ -43,7 +43,7 @@ class JioSaavnSource(
 
     /** Finds a full-length stream for [track] (used to upgrade 30s previews). */
     suspend fun resolveFullAudio(track: Track): Track? {
-        val query = listOf(track.artist, track.title)
+        val query = listOf(track.artist, TrackMatcher.canonicalTitle(track.title))
             .filter { it.isNotBlank() }
             .joinToString(separator = " ")
         if (query.isBlank()) return null

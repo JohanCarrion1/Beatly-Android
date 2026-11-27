@@ -97,48 +97,56 @@ class NewPipeSource : SearchSource {
 
     /** Finds a full-length stream for [track] (used to upgrade 30s previews / metadata matches). */
     suspend fun resolveFullAudio(track: Track, accept: suspend (Track) -> Boolean = { true }): Track? {
-        val query = listOf(track.artist, track.title)
+        val query = listOf(track.artist, TrackMatcher.canonicalTitle(track.title))
             .filter { it.isNotBlank() }
             .joinToString(separator = " ")
         if (query.isBlank()) return null
 
-        val items = extractorSemaphore.withPermit {
-            withContext(Dispatchers.IO) {
-                runCatching { searchItemsLocked(query) }.getOrDefault(emptyList())
-            }
-        }.filter {
-            TrackMatcher.isMatch(track.title, it.name.orEmpty(), track.artist, it.uploaderName.orEmpty()) &&
-                TrackMatcher.durationMatches(track.durationSeconds, it.duration.toInt())
-        }.sortedByDescending {
-            TrackMatcher.score(track.title, it.name.orEmpty(), track.artist, it.uploaderName.orEmpty())
-        }.take(5)
-        for (item in items) {
-            val id = item.videoId() ?: continue
-            val candidate = resolveById(id) ?: continue
-            if (TrackMatcher.isMatch(track.title, candidate.title, track.artist, candidate.artist) &&
-                TrackMatcher.durationMatches(track.durationSeconds, candidate.durationSeconds) && accept(candidate)) {
-                return candidate
+        val tried = HashSet<String>()
+        // YouTube Music songs first. When none of them is THE recording (or its stream fails),
+        // fall back to ordinary YouTube videos instead of giving up.
+        for (musicOnly in listOf(true, false)) {
+            val items = extractorSemaphore.withPermit {
+                withContext(Dispatchers.IO) {
+                    runCatching { fetchItems(query, musicOnly) }.getOrDefault(emptyList())
+                }
+            }.filter {
+                TrackMatcher.isMatch(track.title, it.name.orEmpty(), track.artist, it.uploaderName.orEmpty()) &&
+                    TrackMatcher.acceptsDuration(
+                        track.durationSeconds, it.duration.toInt(), track.artist, it.uploaderName.orEmpty(),
+                    )
+            }.sortedByDescending {
+                TrackMatcher.score(track.title, it.name.orEmpty(), track.artist, it.uploaderName.orEmpty()) +
+                    TrackMatcher.durationBonus(track.durationSeconds, it.duration)
+            }.take(MAX_CANDIDATES)
+            for (item in items) {
+                val id = item.videoId() ?: continue
+                if (!tried.add(id)) continue
+                val candidate = resolveById(id) ?: continue
+                if (TrackMatcher.isMatch(track.title, candidate.title, track.artist, candidate.artist) &&
+                    TrackMatcher.acceptsDuration(
+                        track.durationSeconds, candidate.durationSeconds, track.artist, candidate.artist,
+                    ) && accept(candidate)
+                ) {
+                    return candidate
+                }
             }
         }
         return null
     }
 
     private suspend fun searchItems(query: String): List<StreamInfoItem> =
-        extractorSemaphore.withPermit { searchItemsLocked(query) }
+        extractorSemaphore.withPermit {
+            // YouTube Music first; if it yields nothing for this query/region, retry with a general
+            // YouTube search so coverage stays as broad as possible.
+            runCatching { fetchItems(query, musicOnly = true) }.getOrDefault(emptyList())
+                .ifEmpty { fetchItems(query, musicOnly = false) }
+        }
 
-    private suspend fun searchItemsLocked(query: String): List<StreamInfoItem> {
+    private fun fetchItems(query: String, musicOnly: Boolean): List<StreamInfoItem> {
         val service = ServiceList.YouTube
-        // YouTube Music first; if it yields nothing for this query/region, retry with a general
-        // YouTube search so coverage stays as broad as possible.
-        val musicItems = runCatching {
-            val handler = service.searchQHFactory.fromQuery(query.trim(), listOf(MUSIC_FILTER), "")
-            val extractor = service.getSearchExtractor(handler)
-            extractor.fetchPage()
-            extractor.initialPage.items.filterIsInstance<StreamInfoItem>()
-        }.getOrDefault(emptyList())
-        if (musicItems.isNotEmpty()) return musicItems.take(MAX_ITEMS)
-
-        val handler = service.searchQHFactory.fromQuery(query.trim(), emptyList(), "")
+        val filters = if (musicOnly) listOf(MUSIC_FILTER) else emptyList()
+        val handler = service.searchQHFactory.fromQuery(query.trim(), filters, "")
         val extractor = service.getSearchExtractor(handler)
         extractor.fetchPage()
         return extractor.initialPage.items
@@ -170,23 +178,6 @@ class NewPipeSource : SearchSource {
                 link.substringAfter(YOUTUBE_SHORT).substringBefore('?').takeIf { it.isNotBlank() }
             else -> null
         }
-    }
-
-    /**
-     * Only candidates whose title (and artist, when known) really match the wanted song are
-     * accepted; this is what prevents a cover, a remix or an unrelated video from playing under
-     * a song's name.
-     */
-    private fun bestItem(track: Track, items: List<StreamInfoItem>): StreamInfoItem? {
-        val strict = items
-            .filter { item ->
-                TrackMatcher.isMatch(track.title, item.name.orEmpty(), track.artist, item.uploaderName.orEmpty())
-            }
-            .maxByOrNull { item ->
-                TrackMatcher.score(track.title, item.name.orEmpty(), track.artist, item.uploaderName.orEmpty()) +
-                    TrackMatcher.durationBonus(track.durationSeconds, item.duration)
-            }
-        return strict
     }
 
     /**
@@ -241,6 +232,7 @@ class NewPipeSource : SearchSource {
         val initialized = AtomicBoolean(false)
         const val MUSIC_FILTER = "music_songs"
         const val MAX_ITEMS = 15
+        const val MAX_CANDIDATES = 4
         const val DEFAULT_TITLE = "YouTube"
         const val INVIDIOUS_PREFIX = "invidious:"
         const val YOUTUBE_WATCH = "watch?v="

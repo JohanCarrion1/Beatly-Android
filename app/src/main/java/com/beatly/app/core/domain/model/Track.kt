@@ -98,6 +98,9 @@ data class Track(
     val album: String? = null,
     val popularity: Long? = null,
     val previewOnly: Boolean = false,
+    /** Catalogue (Deezer) ids, when known. Used for strict artist pages and recommendations. */
+    val artistId: String? = null,
+    val albumId: String? = null,
 ) {
     val coverUrl: String? get() = artworkUrl
 }

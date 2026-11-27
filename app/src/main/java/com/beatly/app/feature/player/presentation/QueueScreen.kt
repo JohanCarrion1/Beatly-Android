@@ -17,7 +17,9 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +39,8 @@ fun QueueScreen(
     onBack: () -> Unit,
     onItemClick: (Int) -> Unit,
     onRemove: (Int) -> Unit,
+    onAutoplayChange: (Boolean) -> Unit,
+    onStartRadio: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -49,6 +53,35 @@ fun QueueScreen(
             navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
             onNavigationClick = onBack,
         )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Reproducción automática",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Sigue con música parecida al terminar la cola",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = OnSurfaceVariant,
+                )
+            }
+            Switch(checked = state.autoplayEnabled, onCheckedChange = onAutoplayChange)
+        }
+        if (state.queue.isNotEmpty()) {
+            TextButton(
+                onClick = onStartRadio,
+                modifier = Modifier.padding(horizontal = Dimens.SpaceSm),
+            ) {
+                Text(text = "Iniciar radio de esta canción", color = Primary)
+            }
+        }
 
         if (state.queue.isEmpty()) {
             EmptyState(

@@ -35,6 +35,19 @@ class UserPreferences(
 
     val repeatMode: Flow<Int> = dataStore.data.map { it[KEY_REPEAT] ?: 0 }
 
+    /** Keep playing similar music when the queue runs out. */
+    val autoplayEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_AUTOPLAY] ?: true }
+
+    val tasteProfile: Flow<String?> = dataStore.data.map { it[KEY_TASTE] }
+
+    suspend fun setAutoplay(enabled: Boolean) {
+        dataStore.edit { it[KEY_AUTOPLAY] = enabled }
+    }
+
+    suspend fun updateTasteProfile(change: (String?) -> String) {
+        dataStore.edit { it[KEY_TASTE] = change(it[KEY_TASTE]) }
+    }
+
     val lastQueue: Flow<String?> = dataStore.data.map { it[KEY_LAST_QUEUE] }
 
     val recentTracks: Flow<List<RecentTrack>> = dataStore.data.map { prefs ->
@@ -184,6 +197,8 @@ class UserPreferences(
         val KEY_SHUFFLE = booleanPreferencesKey("player_shuffle")
         val KEY_REPEAT = intPreferencesKey("player_repeat")
         val KEY_LAST_QUEUE = stringPreferencesKey("player_last_queue")
+        val KEY_AUTOPLAY = booleanPreferencesKey("player_autoplay")
+        val KEY_TASTE = stringPreferencesKey("taste_profile")
         val KEY_RECENT = stringPreferencesKey("player_recent")
         val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history")
         val KEY_ENABLED_SOURCES = stringPreferencesKey("sources_enabled")

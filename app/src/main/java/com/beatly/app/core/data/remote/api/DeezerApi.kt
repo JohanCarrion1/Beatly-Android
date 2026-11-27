@@ -7,6 +7,7 @@ import com.beatly.app.core.data.remote.dto.DeezerArtistListResponse
 import com.beatly.app.core.data.remote.dto.DeezerPlaylistDto
 import com.beatly.app.core.data.remote.dto.DeezerPlaylistListResponse
 import com.beatly.app.core.data.remote.dto.DeezerSearchResponse
+import com.beatly.app.core.data.remote.dto.DeezerTrackDto
 import com.beatly.app.core.data.remote.dto.DeezerTrackListResponse
 import retrofit2.http.GET
 import retrofit2.http.Path
@@ -63,6 +64,21 @@ interface DeezerApi {
         @Path("id") id: String,
         @Query("limit") limit: Int,
     ): DeezerArtistListResponse
+
+    @GET("track/{id}")
+    suspend fun track(@Path("id") id: String): DeezerTrackDto
+
+    @GET("artist/{id}/radio")
+    suspend fun artistRadio(
+        @Path("id") id: String,
+        @Query("limit") limit: Int,
+    ): DeezerTrackListResponse
+
+    @GET("chart/{genre}/tracks")
+    suspend fun chartTracks(
+        @Path("genre") genreId: Long,
+        @Query("limit") limit: Int,
+    ): DeezerTrackListResponse
 
     @GET("album/{id}")
     suspend fun album(@Path("id") id: String): DeezerAlbumFullDto

@@ -13,6 +13,14 @@ python3 scripts/version.py --bump
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
 
+## 1.1.7
+
+- Buscar un artista muestra solo canciones interpretadas por él (incluye colaboraciones).
+- El comparador reconoce «feat.», «Remastered», nombres de álbum y videos oficiales con
+  introducción, y prueba videos normales cuando YouTube Music no tiene la canción.
+- Si una canción no tiene audio disponible, se avisa y pasa a la siguiente (máximo 3 seguidas).
+- Reproducción automática: radio por género, artistas parecidos y gustos guardados en el teléfono.
+
 ## Firma y descarga del APK
 
 Actions compila el APK `debug` con la firma automática de Android y no requiere

@@ -34,7 +34,10 @@ class PlayableResolver(
                         val candidate = provider() ?: return@networkResult null
                         val matches = exactId || (
                             TrackMatcher.isMatch(wanted.title, candidate.title, wanted.artist, candidate.artist) &&
-                                TrackMatcher.durationMatches(wanted.durationSeconds, candidate.durationSeconds)
+                                TrackMatcher.acceptsDuration(
+                                    wanted.durationSeconds, candidate.durationSeconds,
+                                    wanted.artist, candidate.artist,
+                                )
                             )
                         candidate.takeIf {
                             matches && !it.previewOnly && it.audioUrl.isNotBlank() &&
