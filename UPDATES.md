@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.8** (código Android **9**), preparada sobre la rama
+La versión actual es **1.1.9** (código Android **10**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,20 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.9
+
+- Radio rehecha: lo que sigue sale de artistas parecidos al que suena (artistas relacionados
+  en dos niveles y la radio del artista en el catálogo). Tus gustos solo ordenan esas canciones;
+  el chart del género queda como último recurso cuando no se conoce ningún artista parecido.
+- La radio recuerda la canción que elegiste para no irse alejando, y reconoce al artista aunque
+  el audio venga de un canal de video (por ejemplo «…VEVO» o «… - Topic»).
+- Tocar una canción en Inicio continúa con música parecida a ella (con la reproducción
+  automática apagada se respeta la fila).
+- Artistas: se descartan karaokes, covers, tributos y artistas distintos con el mismo nombre
+  (salvo en artistas con menos de 5 000 seguidores, cuyas canciones suelen estar repartidas).
+- Al tocar o mezclar canciones de un artista suenan todas las suyas antes de pasar a otros.
+- El buscador de audio ya no acepta versiones ajenas como sustituto de la original.
 
 ## 1.1.8
 

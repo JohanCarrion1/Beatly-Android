@@ -11,6 +11,10 @@ object TrackMatcher {
         wantedArtist: String = "",
         candidateArtist: String = "",
     ): Boolean {
+        // Somebody else's rendition must not play under the artist's name, wherever it says so.
+        val asked = rawTokens("$wantedTitle $wantedArtist").toSet()
+        val offered = rawTokens("$candidateTitle $candidateArtist")
+        if (offered.any { it in IMITATION_WORDS && it !in asked }) return false
         val recordingTitle = recordingTitle(wantedTitle, candidateTitle, wantedArtist)
         // "Song | En vivo" keeps its marker even though the suffix is not part of the name.
         val suffixVersions = versions(candidateTitle.substringAfter(" | ", ""))
@@ -76,8 +80,8 @@ object TrackMatcher {
     }
 
     /**
-     * Last resort, once no upload matches the length: the same title, artist and version with a
-     * longer intro or outro. Previews and short clips never qualify.
+     * Last resort, once no upload matches the length: the artist's own upload of the same title and
+     * version with a longer intro or outro. Previews and short clips never qualify.
      */
     fun acceptsBackupDuration(wantedSeconds: Int?, candidateSeconds: Int?): Boolean {
         if (durationMatches(wantedSeconds, candidateSeconds)) return true
@@ -192,7 +196,7 @@ object TrackMatcher {
         val words = rawTokens(title)
         return buildSet {
             for (word in words) VERSION_WORDS[word]?.let { add(it) }
-            if (words.windowed(2).any { it == listOf("en", "vivo") }) add("live")
+            if (words.windowed(2).any { it == listOf("en", "vivo") || it == listOf("en", "directo") }) add("live")
         }
     }
 
@@ -217,6 +221,9 @@ object TrackMatcher {
         "cover" to "cover", "karaoke" to "karaoke", "instrumental" to "instrumental",
         "remix" to "remix", "live" to "live", "acoustic" to "acoustic", "acustico" to "acoustic",
         "slowed" to "slowed", "sped" to "sped", "nightcore" to "nightcore",
+    )
+    private val IMITATION_WORDS = setOf(
+        "karaoke", "cover", "covers", "tribute", "tributo", "reaccion", "reaction", "tutorial",
     )
     private val NOISE_WORDS = setOf(
         "official", "oficial", "video", "audio", "lyrics", "lyric", "letra", "letras",

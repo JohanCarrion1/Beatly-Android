@@ -29,6 +29,10 @@ class RadioController(
     private var job: Job? = null
     private var emptyFor: String? = null
 
+    /** Songs this radio queued, and the last song the listener picked, which steers it. */
+    private val addedByRadio = HashSet<String>()
+    private var anchor: Track? = null
+
     /** Set while the service skips a broken song, so it does not count as the user disliking it. */
     var ignoreNextSkip = false
 
@@ -38,7 +42,14 @@ class RadioController(
         }
     }
 
-    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = extendIfNeeded()
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+            // The listener started something else.
+            addedByRadio.clear()
+            anchor = null
+        }
+        extendIfNeeded()
+    }
 
     override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
         if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) extendIfNeeded()
@@ -98,8 +109,13 @@ class RadioController(
             val queued = (0 until player.mediaItemCount).mapNotNull { trackOf(player.getMediaItemAt(it)) }
             val heard = preferences.recentTracks.first().map { it.toTrack() }
 
+            (index downTo 0).asSequence().map { player.getMediaItemAt(it) }
+                .firstOrNull { it.mediaId !in addedByRadio }
+                ?.let(::trackOf)?.let { anchor = it }
+            val chosen = anchor
+
             val next = withTimeoutOrNull(TIMEOUT_MS) {
-                networkResult { engine.recommend(seeds, queued + heard) }
+                networkResult { engine.recommend(seeds, queued + heard, anchor = chosen) }
             }.orEmpty()
 
             // The listener may have started something else while we were looking.
@@ -120,6 +136,7 @@ class RadioController(
                 return@launch
             }
             registry.register(fresh)
+            addedByRadio.addAll(fresh.map { it.id })
             val ended = player.playbackState == Player.STATE_ENDED
             val firstNew = player.mediaItemCount
             player.addMediaItems(fresh.map { it.toMediaItem() })
@@ -157,6 +174,6 @@ class RadioController(
         const val TAG = "BeatlyRadio"
         const val LOW_WATER = 2
         const val KEEP_PLAYED = 50
-        const val TIMEOUT_MS = 30_000L
+        const val TIMEOUT_MS = 45_000L
     }
 }

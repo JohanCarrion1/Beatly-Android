@@ -106,8 +106,7 @@ class DeezerCatalogRepositoryImpl(
 
         // Dedupe por TÍTULO normalizado (todas son del mismo artista): la misma canción suele
         // repetirse en varios álbumes/compilados con el artista escrito distinto.
-        val artistName = artist(artistId)?.name
-        val searched = if (artistName.isNullOrBlank()) emptyList() else songsByName(artistName, artistId)
+        val searched = artist(artistId)?.let { songsByName(it) }.orEmpty()
         return (top + fromAlbums + searched)
             .distinctBy { TrackMatcher.dedupeKey(it.title, "") }
             .distinctBy { it.id }
@@ -118,12 +117,11 @@ class DeezerCatalogRepositoryImpl(
      * What the search screen finds by name. Many artists have songs filed under a second profile or
      * credited as a collaboration, so the profile cannot rely on the artist id alone.
      */
-    private suspend fun songsByName(name: String, artistId: String): List<Track> {
-        val plain = name.replace("\"", "")
+    private suspend fun songsByName(artist: Artist): List<Track> {
+        val plain = artist.name.replace("\"", "")
         val exact = trackPages { index -> api.search("artist:\"$plain\"", TRACKS_LIMIT, index).data }
         val free = trackPages(NAME_SEARCH_PAGES) { index -> api.search(plain, TRACKS_LIMIT, index).data }
-        return (exact + free).mapNotNull { it.toTrack() }
-            .filter { ArtistFilter.belongsTo(it, name, artistId) }
+        return ArtistFilter.songsOf(artist, (exact + free).mapNotNull { it.toTrack() })
     }
 
     override suspend fun track(trackId: String): Track? =

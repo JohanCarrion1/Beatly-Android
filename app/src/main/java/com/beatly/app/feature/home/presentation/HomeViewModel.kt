@@ -167,10 +167,9 @@ class HomeViewModel(
     }
 
     fun play(track: Track, queue: List<Track>) {
-        // Resolution happens inside PlayerConnection so playback starts on the very first tap.
-        val effective = queue.ifEmpty { listOf(track) }.distinctBy { it.id }
-        val index = effective.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-        playerConnection.setQueue(effective, index)
+        // Home rows mix unrelated artists: continue with music like the chosen song instead.
+        // With autoplay off the row is played as it is.
+        playerConnection.playRadio(track, queue.ifEmpty { listOf(track) }.distinctBy { it.id })
     }
 
     fun playAll(tracks: List<Track>) {

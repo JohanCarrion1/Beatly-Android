@@ -134,7 +134,7 @@ class SearchViewModel(
         val queue = state.visibleTracks.ifEmpty { listOf(track) }
         if (state.heroArtist != null) {
             // Artist search: keep playing that artist; autoplay takes over afterwards.
-            playerConnection.playTrack(track, queue)
+            playerConnection.playArtist(track, queue)
         } else {
             // A single song: continue with similar music, not with unrelated search results.
             playerConnection.playRadio(track, queue)
@@ -241,7 +241,7 @@ class SearchViewModel(
         otherSources: suspend () -> List<Track>,
     ) {
         val top = networkResult { catalogRepository.artistTopTracks(hero.id) }.orEmpty()
-        val first = (top + catalogTracks.filter { ArtistFilter.belongsTo(it, hero.name, hero.id) })
+        val first = (top + ArtistFilter.songsOf(hero, catalogTracks))
             .distinctBy { TrackMatcher.dedupeKey(it.title, "") }
         _uiState.update {
             it.copy(
@@ -296,8 +296,7 @@ class SearchViewModel(
     /** Igual que el botón "Aleatorio" de YouTube Music: arranca en una canción al azar. */
     fun shuffleArtist() {
         val queue = _uiState.value.heroSongs.ifEmpty { _uiState.value.tracks }
-        if (queue.isEmpty()) return
-        playerConnection.setQueue(queue, queue.indices.random())
+        playerConnection.setQueue(queue.shuffled())
     }
 
     private companion object {

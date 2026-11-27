@@ -24,7 +24,7 @@ class RecommendationTest {
     ) = RadioRanker.rank(candidates, setOf(197L), "Seed", profile, exclude, count, now = day)
 
     @Test fun sameGenreBeatsAStrongerSourceFromAnotherGenre() {
-        val result = rank(listOf(candidate(1, 152, Pool.RADIO), candidate(2, 197, Pool.TASTE)))
+        val result = rank(listOf(candidate(1, 152, Pool.RADIO), candidate(2, 197, Pool.SIMILAR)))
         assertEquals(listOf("deezer:2", "deezer:1"), result.map { it.id })
     }
 
@@ -45,10 +45,29 @@ class RecommendationTest {
 
     @Test fun oneArtistCannotTakeOverTheRadio() {
         val candidates = (1..8).map { candidate(it, 197, artist = "Same") } +
-            (9..12).map { candidate(it, 197, Pool.TASTE) }
+            (9..12).map { candidate(it, 197, Pool.SIMILAR) }
         val result = rank(candidates)
         assertEquals(RadioRanker.MAX_PER_ARTIST, result.count { it.artist == "Same" })
         assertNotEquals(result[0].artist, result[1].artist)
+    }
+
+    @Test fun aSimilarArtistBeatsAnUnrelatedHit() {
+        val hit = candidate(1, 197).let { it.copy(track = it.track.copy(popularity = 1_000_000)) }
+        val alike = candidate(2, 152, Pool.SIMILAR).copy(similarity = 0.9)
+        assertEquals(listOf("deezer:2", "deezer:1"), rank(listOf(hit, alike)).map { it.id })
+    }
+
+    @Test fun artistsReachedThroughSeveralNeighboursAreCloser() {
+        val similar = ArtistGraph.similarities(
+            direct = listOf(Neighbourhood("seed", 1.0, listOf("a", "b", "c"))),
+            indirect = listOf(
+                Neighbourhood("a", 1.0, listOf("c", "far")),
+                Neighbourhood("b", 1.0, listOf("c")),
+            ),
+        )
+        assertEquals(1.0, similar.getValue("seed"), 0.0001)
+        assertTrue(similar.getValue("c") > similar.getValue("b"))
+        assertTrue(similar.getValue("b") > similar.getValue("far"))
     }
 
     @Test fun finishingRaisesTasteSkippingLowersItAndTimeFadesIt() {

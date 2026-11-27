@@ -55,8 +55,8 @@ class ArtistViewModel(
             if (artist != null) {
                 if (popular.isNotEmpty()) showSongs(artist, popular)
                 // The same matches the search screen shows, so the profile never looks emptier.
-                val matches = networkResult { catalogRepository.searchTracks(artist.name) }.orEmpty()
-                    .filter { ArtistFilter.belongsTo(it, artist.name, artist.id) }
+                val found = networkResult { catalogRepository.searchTracks(artist.name) }.orEmpty()
+                val matches = ArtistFilter.songsOf(artist, found)
                 if (loadedId != artistId) return@launch
                 first = merge(popular, matches)
                 showSongs(artist, first)
@@ -109,11 +109,8 @@ class ArtistViewModel(
         }
     }
 
-    fun play(track: Track, queue: List<Track>) {
-        val source = queue.ifEmpty { listOf(track) }
-        val index = source.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-        playerConnection.setQueue(source, index)
-    }
+    /** All of the artist's songs play, starting at [track], before anything else is added. */
+    fun play(track: Track, queue: List<Track>) = playerConnection.playArtist(track, queue)
 
     /** Botón "Reproducir" del artista (estilo YouTube Music): lanza todas sus canciones. */
     fun playAll(queue: List<Track>) {
@@ -121,11 +118,8 @@ class ArtistViewModel(
         playerConnection.setQueue(queue, 0)
     }
 
-    /** Botón "Aleatorio": arranca la discografía completa en una canción al azar. */
-    fun shuffleAll(queue: List<Track>) {
-        if (queue.isEmpty()) return
-        playerConnection.setQueue(queue, queue.indices.random())
-    }
+    /** Botón "Aleatorio": toda la discografía en orden al azar. */
+    fun shuffleAll(queue: List<Track>) = playerConnection.setQueue(queue.shuffled())
 
     private companion object {
         const val MAX_VIDEOS = 10

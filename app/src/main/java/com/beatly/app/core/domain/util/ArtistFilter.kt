@@ -29,16 +29,63 @@ object ArtistFilter {
     fun belongsTo(track: Track, artist: String, artistId: String? = null): Boolean {
         if (artistId != null && track.artistId == artistId) return true
         val wanted = key(artist)
-        if (wanted.isEmpty()) return false
+        if (wanted.isEmpty() || isImitation(track, artist)) return false
         if (key(track.artist) == wanted || channelKey(track.artist) == wanted) return true
         if (credits(track.artist).any { channelKey(it) == wanted }) return true
         if (FEATURING.findAll(track.title).any { match ->
                 credits(match.groupValues[1]).any { key(it) == wanted }
             }
         ) return true
-        // "Artist - Song" style video titles uploaded by labels or fan channels.
+        // "Artist - Song" style video titles uploaded by labels or fan channels. Catalogue songs
+        // name their performer properly, so a dash in their title proves nothing.
+        if (track.artistId != null) return false
         val dash = DASH.find(track.title) ?: return false
         return credits(track.title.substring(0, dash.range.first)).any { key(it) == wanted }
+    }
+
+    /**
+     * The songs of one catalogue artist among [tracks]: his own and real collaborations. Another
+     * profile with the same name is usually somebody else, so it only counts for little known
+     * artists, whose songs are often split across several profiles.
+     */
+    fun songsOf(artist: Artist, tracks: List<Track>): List<Track> {
+        val wanted = key(artist.name)
+        val acceptNamesakes = artist.fanCount < NAMESAKE_MAX_FANS
+        return tracks.filter { track ->
+            when {
+                track.artistId == artist.id -> true
+                !belongsTo(track, artist.name, artist.id) -> false
+                track.artistId != null && key(track.artist) == wanted -> acceptNamesakes
+                else -> true
+            }
+        }
+    }
+
+    /** Karaoke, covers and tributes mention the artist but are performed by somebody else. */
+    private fun isImitation(track: Track, artist: String): Boolean {
+        val wanted = words(artist)
+        val found = words(track.title + " " + track.artist)
+        return IMITATIONS.any { " $it " in found && " $it " !in wanted }
+    }
+
+    private fun words(value: String): String {
+        val decomposed = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+        val plain = decomposed.filter { Character.getType(it) != Character.NON_SPACING_MARK.toInt() }
+        return plain.map { if (it.isLetterOrDigit()) it else ' ' }.joinToString("")
+            .split(' ').filter { it.isNotEmpty() }.joinToString(" ", prefix = " ", postfix = " ")
+    }
+
+    /** Names under which the catalogue may know the performer of [track], most likely first. */
+    fun possibleNames(track: Track): List<String> {
+        val channel = track.artist.replace(CHANNEL_DECORATION, "").trim()
+        val primary = channel.split(PRIMARY_SEPARATORS).first().trim()
+        val dash = DASH.find(track.title)
+        val fromTitle = if (track.artistId == null && dash != null) {
+            track.title.substring(0, dash.range.first).split(PRIMARY_SEPARATORS).first().trim()
+        } else {
+            ""
+        }
+        return listOf(channel, primary, fromTitle).filter { it.isNotBlank() }.distinctBy { key(it) }
     }
 
     /**
@@ -81,6 +128,19 @@ object ArtistFilter {
         RegexOption.IGNORE_CASE,
     )
     private val DASH = Regex("\\s+[-–—]\\s+")
+    private val CHANNEL_DECORATION = Regex(
+        "(?:\\s*-\\s*topic|\\s*vevo|\\s+oficial|\\s+official)\\s*$",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PRIMARY_SEPARATORS = Regex(
+        "\\s*(?:,|;|&|\\s(?:feat\\.?|ft\\.?|featuring)\\s)\\s*",
+        RegexOption.IGNORE_CASE,
+    )
+    private val IMITATIONS = listOf(
+        "karaoke", "cover", "covers", "tribute", "tributo", "originally performed", "made famous",
+        "in the style of", "al estilo de", "type beat",
+    )
+    private const val NAMESAKE_MAX_FANS = 5_000L
     private val CHANNEL_SUFFIXES = listOf("topic", "vevo", "oficial", "official")
     private val FILLER_WORDS = setOf(
         "canciones", "cancion", "musica", "music", "songs", "de", "mix", "exitos", "grandes",

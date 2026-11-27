@@ -139,6 +139,15 @@ class PlayerConnection(
     }
 
     /**
+     * Plays [songs] of one artist from [track] and then wraps around to the earlier ones, so the
+     * whole list is heard before autoplay brings in similar artists.
+     */
+    fun playArtist(track: Track, songs: List<Track>) {
+        val start = songs.indexOfFirst { it.id == track.id }
+        setQueue(if (start < 0) listOf(track) + songs else songs.drop(start) + songs.take(start))
+    }
+
+    /**
      * Spotify-style tap on a single song: play it and let autoplay continue with similar music.
      * With autoplay off, [fallbackQueue] is played as before.
      */

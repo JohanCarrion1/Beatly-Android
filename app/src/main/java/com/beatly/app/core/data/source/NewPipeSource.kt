@@ -108,7 +108,8 @@ class NewPipeSource : SearchSource {
     ): Track? {
         fun fitsLength(seconds: Int?, uploader: String): Boolean =
             TrackMatcher.acceptsDuration(track.durationSeconds, seconds, track.artist, uploader) ||
-                (relaxed && TrackMatcher.acceptsBackupDuration(track.durationSeconds, seconds))
+                (relaxed && TrackMatcher.isOfficialUpload(track.artist, uploader) &&
+                    TrackMatcher.acceptsBackupDuration(track.durationSeconds, seconds))
 
         val query = listOf(track.artist, TrackMatcher.canonicalTitle(track.title))
             .filter { it.isNotBlank() }

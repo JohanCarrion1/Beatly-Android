@@ -44,9 +44,11 @@ class PlayableResolver(
                                         wanted.durationSeconds, candidate.durationSeconds,
                                         wanted.artist, candidate.artist,
                                     ) || (
-                                        identity == Identity.SAME_SONG && TrackMatcher.acceptsBackupDuration(
-                                            wanted.durationSeconds, candidate.durationSeconds,
-                                        )
+                                        identity == Identity.SAME_SONG &&
+                                            TrackMatcher.isOfficialUpload(wanted.artist, candidate.artist) &&
+                                            TrackMatcher.acceptsBackupDuration(
+                                                wanted.durationSeconds, candidate.durationSeconds,
+                                            )
                                         )
                                     )
                             )

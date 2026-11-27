@@ -115,6 +115,8 @@ class PlayableResolverTest {
     @Test fun theLastResortStillRejectsOtherSongsAndClips() = runTest {
         val result = PlayableResolver({ true }).resolve(wanted, emptyList(), emptyList(), backup = listOf(
             { candidate("Another Artist").copy(durationSeconds = 330) },
+            { candidate("Fan Channel").copy(title = "Adele - Hello", durationSeconds = 380) },
+            { candidate("Ana Sings").copy(title = "Adele - Hello (Cover)") },
             { candidate().copy(title = "Hello (Remix)", durationSeconds = 330) },
             { candidate().copy(durationSeconds = 30) },
             { candidate().copy(durationSeconds = 600) },

@@ -27,6 +27,30 @@ class ArtistFilterTest {
         assertFalse(ArtistFilter.belongsTo(track("Porta", "Bad Bunny type beat"), "Bad Bunny"))
     }
 
+    @Test fun imitationsOfTheArtistDoNotBelong() {
+        assertFalse(ArtistFilter.belongsTo(track("Karaoke Hits", "Morat - Besos En Guerra (Karaoke)"), "Morat"))
+        assertFalse(ArtistFilter.belongsTo(track("Ana Pérez", "Morat - Besos En Guerra (Cover)"), "Morat"))
+        assertFalse(ArtistFilter.belongsTo(track("Otro", "Morat - Éxitos", artistId = "9"), "Morat"))
+        assertTrue(ArtistFilter.belongsTo(track("Cover Drive"), "Cover Drive"))
+    }
+
+    @Test fun namesakesOnlyCountForLittleKnownArtists() {
+        val songs = listOf(
+            track("Morat", "Own", artistId = "1"),
+            track("Morat", "Namesake", artistId = "2"),
+            track("Morat & Juanes", "Together", artistId = "3"),
+        )
+        val famous = ArtistFilter.songsOf(Artist("1", "Morat", fanCount = 2_000_000), songs)
+        assertEquals(listOf("Own", "Together"), famous.map { it.title })
+        assertEquals(3, ArtistFilter.songsOf(Artist("1", "Morat", fanCount = 40), songs).size)
+    }
+
+    @Test fun channelNamesLeadToTheCatalogueArtist() {
+        assertEquals(listOf("Morat"), ArtistFilter.possibleNames(track("MoratVEVO")))
+        assertEquals(listOf("Morat"), ArtistFilter.possibleNames(track("Morat - Topic")))
+        assertEquals(listOf("Morat, Juanes", "Morat"), ArtistFilter.possibleNames(track("Morat, Juanes")))
+    }
+
     @Test fun queryNamingAnArtistSelectsTheMostFollowedOne() {
         val artists = listOf(Artist("1", "Grupo 5", fanCount = 50), Artist("2", "Grupo 5", fanCount = 90_000))
         assertEquals("2", ArtistFilter.artistForQuery("grupo 5", artists, emptyList())?.id)

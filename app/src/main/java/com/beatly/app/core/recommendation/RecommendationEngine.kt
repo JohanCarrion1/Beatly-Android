@@ -1,5 +1,6 @@
 package com.beatly.app.core.recommendation
 
+import com.beatly.app.core.domain.model.Artist
 import com.beatly.app.core.domain.model.Genre
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.CatalogRepository
@@ -24,8 +25,9 @@ interface TasteStore {
 }
 
 /**
- * Spotify-style "radio": gathers songs similar to what is playing (artist radio, related artists,
- * the chart of the same genre, the listener's favourites) and lets [RadioRanker] pick the best.
+ * Spotify-style "radio". It finds who sounds like what is playing (related artists, two steps deep,
+ * see [ArtistGraph]), gathers their hits and the catalogue's artist radio, and lets [RadioRanker]
+ * pick. The listener's taste only reorders those songs; it never brings in unrelated ones.
  */
 class RecommendationEngine(
     private val catalog: CatalogRepository,
@@ -36,14 +38,28 @@ class RecommendationEngine(
     private val seedCache = ConcurrentHashMap<String, Track>()
     private val genreCache = ConcurrentHashMap<String, List<Genre>>()
     private val artistIds = ConcurrentHashMap<String, String>()
+    private val relatedCache = ConcurrentHashMap<String, List<Artist>>()
+    private val topCache = ConcurrentHashMap<String, List<Track>>()
     private val writeLock = Mutex()
     private val requests = Semaphore(MAX_PARALLEL_REQUESTS)
 
+    /** One thing being listened to: the song, its catalogue artist and who sounds like it. */
+    private data class Station(
+        val track: Track,
+        /** Performer as the catalogue calls it, not as a video channel does. */
+        val performer: String,
+        val artistId: String?,
+        val related: List<Artist>,
+        val weight: Double,
+    )
+
     /** Stores how much of [track] was listened to. */
     suspend fun recordPlay(track: Track, listened: Double) {
-        val genres = genresOf(identify(track))
+        val known = identify(track)
+        val genres = genresOf(known)
+        val heard = track.copy(artist = performer(known))
         writeLock.withLock {
-            taste.update { it.record(track, genres, listened, clock()) }
+            taste.update { it.record(heard, genres, listened, clock()) }
         }
     }
 
@@ -52,70 +68,140 @@ class RecommendationEngine(
         taste.profile.first().topGenres(clock(), 1).firstOrNull()?.takeIf { it.name.isNotBlank() }
 
     /**
-     * Songs to play after [seeds] (most recent last). [exclude] holds what is already queued or
-     * was heard recently.
+     * Songs to play after [seeds] (most recent last). [anchor] is the song the listener chose to
+     * start this session; keeping it in mind stops the radio from drifting away. [exclude] holds
+     * what is already queued or was heard recently.
      */
-    suspend fun recommend(seeds: List<Track>, exclude: List<Track>, count: Int = DEFAULT_COUNT): List<Track> {
-        val recent = seeds.takeLast(MAX_SEEDS)
-        val current = recent.lastOrNull() ?: return emptyList()
+    suspend fun recommend(
+        seeds: List<Track>,
+        exclude: List<Track>,
+        count: Int = DEFAULT_COUNT,
+        anchor: Track? = null,
+    ): List<Track> {
+        val current = seeds.lastOrNull() ?: return emptyList()
         val now = clock()
         val profile = taste.profile.first()
 
-        val identified = parallel(recent) { identify(it) }
-        val seed = identified.last()
-        // The current song defines the genre; older seeds only help when it has none.
-        val seedGenres = genresOf(seed)
-            .ifEmpty { identified.dropLast(1).reversed().firstNotNullOfOrNull { genresOf(it).ifEmpty { null } }.orEmpty() }
+        val stations = coroutineScope {
+            val playing = async { station(current, 1.0) }
+            val chosen = anchor
+                ?.takeIf { ArtistFilter.key(it.artist) != ArtistFilter.key(current.artist) }
+                ?.let { async { station(it, ANCHOR_WEIGHT) } }
+            listOfNotNull(playing.await(), chosen?.await())
+        }
+        val seed = stations.first()
+        val seedGenres = genresOf(seed.track)
         val genreIds = seedGenres.map { it.id }.toSet()
-        val artistId = seed.artistId ?: artistIdFor(seed.artist)
+
+        val direct = stations.mapNotNull { station ->
+            val id = station.artistId ?: return@mapNotNull null
+            Neighbourhood(id, station.weight, station.related.map { it.id })
+        }
+        val firstStep = ArtistGraph.similarities(direct, emptyList())
+        val stationIds = direct.map { it.artistId }.toSet()
+        val closest = firstStep.entries.filter { it.key !in stationIds }
+            .sortedByDescending { it.value }.take(SECOND_STEP_ARTISTS)
+        val indirect = parallel(closest) { entry ->
+            Neighbourhood(entry.key, 1.0, related(entry.key).map { it.id })
+        }
+        val similarity = ArtistGraph.similarities(direct, indirect)
+
+        // The closest artists always, plus a few further ones so every batch is not the same.
+        val ranked = similarity.entries.filter { it.key !in stationIds }.sortedByDescending { it.value }
+        val neighbours = ranked.take(CLOSE_ARTISTS) +
+            ranked.drop(CLOSE_ARTISTS).take(WIDER_POOL).shuffled(random).take(EXTRA_ARTISTS)
 
         val candidates = coroutineScope {
             val radio = async {
-                artistId?.let { id -> limited { catalog.artistRadio(id) } }.orEmpty().asCandidates(Pool.RADIO)
+                parallel(stations.filter { it.artistId != null }) { station ->
+                    limited { catalog.artistRadio(station.artistId!!) }.mapIndexed { index, track ->
+                        val alike = similarity[track.artistId] ?: RADIO_SIMILARITY
+                        Candidate(track, Pool.RADIO, index, similarity = alike * station.weight)
+                    }
+                }.flatten()
             }
-            val related = async {
-                if (artistId == null) emptyList<Candidate>() else {
-                    val artists = limited { catalog.artistRelated(artistId) }.shuffled(random).take(RELATED_ARTISTS)
-                    parallel(artists) { limited { catalog.artistTopTracks(it.id) }.take(8).asCandidates(Pool.RELATED) }
-                        .flatten()
-                }
+            val similar = async {
+                parallel(neighbours) { (id, alike) ->
+                    top(id).take(HITS_PER_ARTIST).mapIndexed { index, track ->
+                        Candidate(track, Pool.SIMILAR, index, similarity = alike)
+                    }
+                }.flatten()
             }
             val sameArtist = async {
-                artistId?.let { id -> limited { catalog.artistTopTracks(id) } }.orEmpty().take(10)
-                    .asCandidates(Pool.SAME_ARTIST)
+                seed.artistId?.let { top(it) }.orEmpty().take(HITS_PER_ARTIST)
+                    .mapIndexed { index, track -> Candidate(track, Pool.SAME_ARTIST, index, similarity = 1.0) }
             }
-            val chart = async {
-                parallel(seedGenres.take(2)) { genre ->
-                    limited { catalog.genreChart(genre.id) }.asCandidates(Pool.GENRE, setOf(genre.id))
-                }.flatten()
-            }
-            val favourites = async {
-                val names = profile.topArtists(now, FAVOURITE_ARTISTS)
-                parallel(names) { name ->
-                    val id = artistIdFor(name) ?: return@parallel emptyList<Candidate>()
-                    limited { catalog.artistTopTracks(id) }.take(6).asCandidates(Pool.TASTE)
-                }.flatten()
-            }
-            radio.await() + related.await() + sameArtist.await() + chart.await() + favourites.await()
+            merge(radio.await() + similar.await() + sameArtist.await())
+        }.toMutableList()
+
+        // Nobody is known to sound alike: the chart of the same genre is the closest thing left.
+        if (candidates.none { it.pool != Pool.SAME_ARTIST }) {
+            candidates += parallel(seedGenres.take(2)) { genre ->
+                limited { catalog.genreChart(genre.id) }.mapIndexed { index, track ->
+                    Candidate(track, Pool.GENRE, index, setOf(genre.id))
+                }
+            }.flatten()
         }
 
-        val blocked = (exclude + seeds).map { TasteProfile.songKey(it) }.toSet()
+        val listened = seeds + listOfNotNull(anchor) +
+            stations.map { it.track.copy(artist = it.performer) }
+        val blocked = (exclude + listened).map { TasteProfile.songKey(it) }.toSet()
         val fresh = candidates.filter { TasteProfile.songKey(it.track) !in blocked }
         val tagged = tagGenres(fresh, genreIds, now, profile)
 
         return RadioRanker.rank(
             candidates = tagged,
             seedGenres = genreIds,
-            previousArtist = current.artist,
+            previousArtist = seed.performer,
             profile = profile,
             exclude = blocked,
             count = count,
             now = now,
+            recentArtists = seeds.map { performer(seedCache[it.id] ?: it) },
+            stationArtists = stations.map { it.performer }.toSet(),
             jitter = { random.nextDouble() * JITTER },
         )
     }
 
-    /** Looks up genres for the most promising candidates only, to respect the API quota. */
+    private suspend fun station(track: Track, weight: Double): Station {
+        val known = identify(track)
+        val names = ArtistFilter.possibleNames(known)
+        var artistId = known.artistId
+        var related = artistId?.let { related(it) }.orEmpty()
+        var performer = performer(known)
+        // Unknown artist, or a secondary profile nobody is linked to: look the name up.
+        if (related.isEmpty()) {
+            for (name in names) {
+                val other = artistIdFor(name) ?: continue
+                val found = related(other)
+                if (artistId == null || found.isNotEmpty()) {
+                    artistId = other
+                    related = found
+                    performer = name
+                }
+                break
+            }
+        }
+        return Station(known, performer, artistId, related, weight)
+    }
+
+    private fun performer(track: Track): String =
+        if (track.artistId != null) track.artist
+        else ArtistFilter.possibleNames(track).firstOrNull() ?: track.artist
+
+    /** The same song from several sources counts once, keeping its best evidence. */
+    private fun merge(candidates: List<Candidate>): List<Candidate> = candidates
+        .groupBy { TasteProfile.songKey(it.track) }
+        .values.map { same ->
+            val best = same.maxBy { it.pool.weight }
+            best.copy(
+                similarity = same.maxOf { it.similarity },
+                position = same.minOf { it.position },
+                confirmed = same.map { it.pool }.distinct().size > 1,
+            )
+        }
+
+    /** Looks up genres only where they decide something, to respect the API quota. */
     private suspend fun tagGenres(
         candidates: List<Candidate>,
         seedGenres: Set<Long>,
@@ -124,7 +210,7 @@ class RecommendationEngine(
     ): List<Candidate> {
         if (seedGenres.isEmpty()) return candidates
         val wanted = candidates.asSequence()
-            .filter { it.genres.isEmpty() }
+            .filter { it.genres.isEmpty() && it.similarity < RadioRanker.CLOSE }
             .sortedByDescending { RadioRanker.score(it, seedGenres, profile, now) }
             .mapNotNull { it.track.albumId }
             .distinct()
@@ -151,7 +237,8 @@ class RecommendationEngine(
             }
         }
         if (match == null) return track
-        return track.copy(artistId = match.artistId, albumId = match.albumId).also { seedCache[track.id] = it }
+        return track.copy(artist = match.artist, artistId = match.artistId, albumId = match.albumId)
+            .also { seedCache[track.id] = it }
     }
 
     private suspend fun genresOf(track: Track): List<Genre> =
@@ -164,19 +251,24 @@ class RecommendationEngine(
         return genres
     }
 
+    private suspend fun related(artistId: String): List<Artist> =
+        relatedCache[artistId] ?: limited { catalog.artistRelated(artistId) }
+            .also { if (it.isNotEmpty()) relatedCache[artistId] = it }
+
+    private suspend fun top(artistId: String): List<Track> =
+        topCache[artistId] ?: limited { catalog.artistTopTracks(artistId) }
+            .also { if (it.isNotEmpty()) topCache[artistId] = it }
+
     private suspend fun artistIdFor(name: String): String? {
-        val key = ArtistFilter.key(name.removeSuffix(" - Topic"))
+        val key = ArtistFilter.key(name)
         if (key.isEmpty()) return null
         artistIds[key]?.let { return it }
-        val id = limited { catalog.searchArtists(name.removeSuffix(" - Topic")) }
+        val id = limited { catalog.searchArtists(name) }
             .filter { ArtistFilter.key(it.name) == key }
             .maxByOrNull { it.fanCount }?.id ?: return null
         artistIds[key] = id
         return id
     }
-
-    private fun List<Track>.asCandidates(pool: Pool, genres: Set<Long> = emptySet()): List<Candidate> =
-        mapIndexed { index, track -> Candidate(track, pool, index, genres) }
 
     private suspend fun <T> limited(block: suspend () -> T): T = requests.withPermit { block() }
 
@@ -185,10 +277,14 @@ class RecommendationEngine(
 
     private companion object {
         const val DEFAULT_COUNT = 15
-        const val MAX_SEEDS = 3
-        const val RELATED_ARTISTS = 5
-        const val FAVOURITE_ARTISTS = 2
-        const val MAX_GENRE_LOOKUPS = 40
+        const val ANCHOR_WEIGHT = 0.7
+        const val SECOND_STEP_ARTISTS = 4
+        const val CLOSE_ARTISTS = 8
+        const val WIDER_POOL = 12
+        const val EXTRA_ARTISTS = 3
+        const val HITS_PER_ARTIST = 8
+        const val RADIO_SIMILARITY = 0.35
+        const val MAX_GENRE_LOOKUPS = 15
         const val MAX_PARALLEL_REQUESTS = 5
         const val JITTER = 0.8
     }
