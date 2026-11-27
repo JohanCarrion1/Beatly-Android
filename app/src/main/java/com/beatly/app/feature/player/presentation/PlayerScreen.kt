@@ -53,7 +53,7 @@ fun PlayerScreen(
     var showLyrics by remember(state.mediaId) { mutableStateOf(false) }
     var lyrics by remember(state.mediaId) { mutableStateOf<SongLyrics?>(null) }
     var lyricsLoading by remember(state.mediaId) { mutableStateOf(false) }
-    val duration = state.currentTrack?.durationSeconds ?: (state.durationMs / 1000).toInt().takeIf { it > 0 }
+    val duration = (state.durationMs / 1000).toInt().takeIf { it > 0 } ?: state.currentTrack?.durationSeconds
     LaunchedEffect(state.mediaId, duration) {
         if (!state.hasCurrent) return@LaunchedEffect
         lyricsLoading = true

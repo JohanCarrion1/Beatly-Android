@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LrcParserTest {
+    @Test fun videoIntrosAndDifferentEditsCannotUseAnotherRecordingsTiming() {
+        assertTrue(LyricsTiming.matchesDuration(195, 195.8))
+        assertFalse(LyricsTiming.matchesDuration(215, 195.0))
+        assertFalse(LyricsTiming.matchesDuration(195, null))
+    }
+
     @Test fun timestampsFollowPlaybackAndSeekingInBothDirections() {
         val lyrics = SongLyrics(lines = LrcParser.parse("[00:01.25]Primera\n[00:03.500]Segunda\n[00:07]Tercera"))
         assertEquals(listOf(1250L, 3500L, 7000L), lyrics.lines.map { it.timeMs })

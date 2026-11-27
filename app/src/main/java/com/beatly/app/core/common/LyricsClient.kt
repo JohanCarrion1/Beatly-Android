@@ -33,13 +33,14 @@ object LyricsClient {
         album?.takeIf { it.isNotBlank() }?.let { url.addQueryParameter("album_name", it) }
         durationSeconds?.takeIf { it > 0 }?.let { url.addQueryParameter("duration", it.toString()) }
         var found = request(url.build().toString())?.let { runCatching { json.parseToJsonElement(it).jsonObject }.getOrNull() }
+        if (found != null && !LyricsTiming.matchesDuration(durationSeconds, found["duration"]?.jsonPrimitive?.doubleOrNull)) found = null
         if (found == null) {
             val searchUrl = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
                 .addQueryParameter("artist_name", artist).addQueryParameter("track_name", title).build()
             found = request(searchUrl.toString())?.let { body -> runCatching {
                 json.parseToJsonElement(body).jsonArray.map { it.jsonObject }.filter { row ->
                     TrackMatcher.isMatch(title, row.text("trackName"), artist, row.text("artistName")) &&
-                        TrackMatcher.durationMatches(durationSeconds, row["duration"]?.jsonPrimitive?.doubleOrNull?.toInt())
+                        LyricsTiming.matchesDuration(durationSeconds, row["duration"]?.jsonPrimitive?.doubleOrNull)
                 }.sortedByDescending { !it.text("syncedLyrics").isBlank() }.firstOrNull()
             }.getOrNull() }
         }

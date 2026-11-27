@@ -16,6 +16,12 @@ data class SongLyrics(
 }
 
 /** LRC timestamps are supplied by the lyrics provider, never estimated from line lengths. */
+object LyricsTiming {
+    fun matchesDuration(playingSeconds: Int?, lyricSeconds: Double?): Boolean =
+        playingSeconds == null || playingSeconds <= 0 ||
+            (lyricSeconds != null && kotlin.math.abs(playingSeconds - lyricSeconds) <= 3.0)
+}
+
 object LrcParser {
     private val stamp = Regex("\\[(\\d+):(\\d{2})(?:[.:](\\d{1,3}))?]")
     private val offset = Regex("\\[offset:([+-]?\\d+)]", RegexOption.IGNORE_CASE)
