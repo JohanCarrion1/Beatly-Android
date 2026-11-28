@@ -1,13 +1,19 @@
 package com.beatly.app.feature.player.presentation
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -28,6 +34,7 @@ import com.beatly.app.core.player.PlayerUiState
 import com.beatly.app.core.player.RepeatMode
 import java.io.File
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,
@@ -45,6 +52,7 @@ fun PlayerScreen(
     onDownload: (DownloadType) -> Unit = {},
     onCancelDownload: () -> Unit = {},
     onRemoveDownload: () -> Unit = {},
+    onStartRadio: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val dominant = rememberDominantColor(state.artworkUrl)
@@ -63,141 +71,177 @@ fun PlayerScreen(
         } finally { lyricsLoading = false }
     }
     val active = lyrics?.activeIndex(state.positionMs) ?: -1
-    val surface = (dominant ?: SurfaceVariant).copy(alpha = 0.8f)
-    LazyColumn(
-        modifier = modifier.fillMaxSize()
+    val surface = (dominant ?: SurfaceVariant).copy(alpha = 0.75f)
+    val openMenu = LocalTrackMenu.current
+    // While dragging, the bar follows the finger and seeks once on release.
+    var dragged by remember(state.mediaId) { mutableStateOf<Float?>(null) }
+    val played = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Background)
             .background(Brush.verticalGradient(listOf(surface, Background)))
             .windowInsetsPadding(WindowInsets.safeDrawing),
-        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        item(key = "context") {
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Reproduciendo en Beatly", style = MaterialTheme.typography.labelMedium, color = OnSurfaceVariant)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.Filled.KeyboardArrowDown, "Cerrar", Modifier.size(32.dp), tint = Color.White)
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("REPRODUCIENDO", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
                 Text(state.currentTrack?.album ?: "Tu música", style = MaterialTheme.typography.titleSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
             }
-        }
-        item(key = "artwork") {
-            ArtworkImage(state.artworkUrl, state.title,
-                Modifier.fillMaxWidth().padding(top = 12.dp).aspectRatio(1f), cornerRadius = 12.dp)
-            if (!lyrics?.lines.isNullOrEmpty()) {
-                val currentLine = lyrics!!.lines.getOrNull(active)?.text.orEmpty()
-                Text(currentLine.ifBlank { "♪" }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp).heightIn(min = 48.dp),
-                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White,
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
+            IconButton(onClick = { state.currentTrack?.let(openMenu) }, enabled = state.currentTrack != null) {
+                Icon(Icons.Filled.MoreVert, "Más opciones", tint = Color.White)
             }
         }
-        item(key = "title") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
+
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val artworkSize = minOf(maxWidth - 48.dp, maxHeight * 0.48f)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // Small screens scroll instead of squeezing the controls.
+                    .verticalScroll(rememberScrollState())
+                    .heightIn(min = maxHeight)
+                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.SpaceEvenly,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ArtworkImage(state.artworkUrl, state.title, Modifier.size(artworkSize), cornerRadius = 8.dp)
+
+                Column(Modifier.fillMaxWidth()) {
                     Text(state.title ?: "Sin reproducción", style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(state.artist.orEmpty(), style = MaterialTheme.typography.titleMedium, color = OnSurfaceVariant)
-                }
-                TrackLikeButton(isLiked, onToggleLike)
-            }
-        }
-        item(key = "progress") {
-            Column {
-                Slider(value = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f,
-                    onValueChange = onSeek, enabled = state.hasCurrent,
-                    colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.White,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.22f)))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(formatDurationMs(state.positionMs), color = OnSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-                    Text(formatDurationMs(state.durationMs), color = OnSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
-        item(key = "controls") {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onShuffleToggle) { Icon(Icons.Filled.Shuffle, "Aleatorio", tint = if (state.shuffleEnabled) Primary else Color.White) }
-                IconButton(onClick = onPrevious, enabled = state.hasPrevious) { Icon(Icons.Filled.SkipPrevious, "Anterior", Modifier.size(32.dp)) }
-                FilledIconButton(onClick = onPlayPause, modifier = Modifier.size(68.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color.Black)) {
-                    Icon(if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        if (state.isPlaying) "Pausar" else "Reproducir", Modifier.size(36.dp))
-                }
-                IconButton(onClick = onNext, enabled = state.hasNext) { Icon(Icons.Filled.SkipNext, "Siguiente", Modifier.size(32.dp)) }
-                IconButton(onClick = onRepeatToggle) { Icon(if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                    "Repetir", tint = if (state.repeatMode == RepeatMode.OFF) Color.White else Primary) }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TrackDownloadButton(downloadState, { showDownloadDialog = true }, onCancelDownload, onRemoveDownload)
-                IconButton(onClick = {
-                    val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(android.content.Intent.EXTRA_TEXT, "${state.title.orEmpty()} — ${state.artist.orEmpty()}")
+                        color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1,
+                        modifier = Modifier.basicMarquee())
+                    Text(state.artist.orEmpty(), style = MaterialTheme.typography.titleMedium,
+                        color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    val line = lyrics?.lines?.getOrNull(active)?.text.orEmpty()
+                    if (!lyrics?.lines.isNullOrEmpty()) {
+                        Text(line.ifBlank { "♪" }, style = MaterialTheme.typography.bodyLarge, color = Color.White,
+                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 8.dp).clickable { showLyrics = true })
                     }
-                    context.startActivity(android.content.Intent.createChooser(share, "Compartir canción"))
-                }, enabled = state.hasCurrent) { Icon(Icons.Filled.Share, "Compartir canción") }
-                IconButton(onClick = onQueueClick, enabled = state.queue.isNotEmpty()) { Icon(Icons.AutoMirrored.Outlined.QueueMusic, "Cola de reproducción") }
-            }
-        }
-        item(key = "lyrics") {
-            Card(colors = CardDefaults.cardColors(containerColor = surface), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text("Letra", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White)
-                    when {
-                        lyricsLoading -> CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp))
-                        lyrics?.instrumental == true -> Text("Esta canción es instrumental.", color = Color.White)
-                        !lyrics?.lines.isNullOrEmpty() -> {
-                            val lines = lyrics!!.lines
-                            val first = (active - 1).coerceAtLeast(0)
-                            lines.drop(first).take(4).forEachIndexed { index, line ->
-                                val selected = first + index == active
-                                Text(line.text.ifBlank { "♪" }, color = Color.White.copy(alpha = if (selected) 1f else 0.55f),
-                                    style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.fillMaxWidth().clickable {
-                                        if (state.durationMs > 0) onSeek((line.timeMs.toFloat() / state.durationMs).coerceIn(0f, 1f))
-                                    })
+                }
+
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PillButton(if (isLiked) "Te gusta" else "Me gusta", onToggleLike,
+                        icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, filled = isLiked)
+                    when (downloadState) {
+                        is TrackDownloadUi.Downloading -> PillButton(
+                            "${(downloadState.progress * 100).toInt()} %", onCancelDownload, icon = Icons.Filled.Close)
+                        TrackDownloadUi.Downloaded -> PillButton("Descargada", onRemoveDownload, icon = Icons.Filled.DownloadDone)
+                        else -> PillButton("Descargar", { showDownloadDialog = true }, icon = Icons.Filled.Download)
+                    }
+                    PillButton("Radio", onStartRadio, icon = Icons.Filled.Radio)
+                    PillButton("Compartir", {
+                        val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(android.content.Intent.EXTRA_TEXT, "${state.title.orEmpty()} — ${state.artist.orEmpty()}")
+                        }
+                        context.startActivity(android.content.Intent.createChooser(share, "Compartir canción"))
+                    }, icon = Icons.Filled.Share)
+                }
+
+                Column {
+                    Slider(
+                        value = dragged ?: played,
+                        onValueChange = { dragged = it },
+                        onValueChangeFinished = {
+                            dragged?.let(onSeek)
+                            dragged = null
+                        },
+                        enabled = state.hasCurrent,
+                        thumb = { Box(Modifier.padding(top = 4.dp).size(12.dp).background(Color.White, CircleShape)) },
+                        track = { slider ->
+                            Box(Modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.25f))) {
+                                Box(Modifier.fillMaxWidth(slider.value.coerceIn(0f, 1f)).height(3.dp).background(Color.White))
                             }
-                            Text("Sincronizada · ${lyrics!!.source}", color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
-                        }
-                        !lyrics?.plain.isNullOrBlank() -> {
-                            Text(lyrics!!.plain, maxLines = 6, overflow = TextOverflow.Ellipsis, color = Color.White)
-                            Text("Letra sin sincronización", color = OnSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-                        }
-                        else -> Text("No encontramos la letra de esta canción.", color = Color.White.copy(alpha = 0.8f))
+                        },
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        val shown = dragged?.let { (it * state.durationMs).toLong() } ?: state.positionMs
+                        Text(formatDurationMs(shown), color = Color.White.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.labelMedium)
+                        Text(formatDurationMs(state.durationMs), color = Color.White.copy(alpha = 0.7f),
+                            style = MaterialTheme.typography.labelMedium)
                     }
-                    if (lyrics != null && lyrics?.instrumental != true) TextButton(onClick = { showLyrics = true }) {
-                        Text("Mostrar la letra completa", color = Color.White)
-                    }
+                }
+
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onShuffleToggle) { Icon(Icons.Filled.Shuffle, "Aleatorio", tint = if (state.shuffleEnabled) Primary else Color.White) }
+                    IconButton(onClick = onPrevious, enabled = state.hasPrevious) { Icon(Icons.Filled.SkipPrevious, "Anterior", Modifier.size(36.dp)) }
+                    CircleButton(if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        if (state.isPlaying) "Pausar" else "Reproducir", onPlayPause, size = 72.dp, filled = true)
+                    IconButton(onClick = onNext, enabled = state.hasNext) { Icon(Icons.Filled.SkipNext, "Siguiente", Modifier.size(36.dp)) }
+                    IconButton(onClick = onRepeatToggle) { Icon(if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        "Repetir", tint = if (state.repeatMode == RepeatMode.OFF) Color.White else Primary) }
                 }
             }
         }
-        item(key = "about") {
-            Card(colors = CardDefaults.cardColors(containerColor = SurfaceVariant), modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Acerca de esta canción", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Text(state.artist.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                    state.currentTrack?.album?.let { Text("Álbum · $it", color = OnSurfaceVariant) }
-                    if (state.durationMs > 0) Text("Duración · ${formatDurationMs(state.durationMs)}", color = OnSurfaceVariant)
-                }
-            }
+
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            PlayerTab("A CONTINUACIÓN", onQueueClick, state.queue.isNotEmpty(), Modifier.weight(1f))
+            PlayerTab("LETRA", { showLyrics = true }, state.hasCurrent, Modifier.weight(1f))
         }
     }
-    if (showLyrics && lyrics != null) {
+
+    if (showLyrics) {
         val listState = rememberLazyListState()
         LaunchedEffect(active) { if (active >= 0) listState.animateScrollToItem((active - 2).coerceAtLeast(0)) }
-        AlertDialog(onDismissRequest = { showLyrics = false }, title = { Text(state.title.orEmpty()) },
-            text = {
-                LazyColumn(state = listState, modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    if (lyrics!!.lines.isEmpty()) item { Text(lyrics!!.plain) }
-                    else itemsIndexed(lyrics!!.lines) { index, line ->
-                        Text(line.text.ifBlank { "♪" }, fontWeight = if (index == active) FontWeight.Bold else FontWeight.Normal,
-                            color = if (index == active) Primary else OnSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                if (state.durationMs > 0) onSeek((line.timeMs.toFloat() / state.durationMs).coerceIn(0f, 1f))
-                            })
+        ModalBottomSheet(
+            onDismissRequest = { showLyrics = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = SurfaceVariant,
+        ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f),
+                contentPadding = PaddingValues(start = 24.dp, end = 24.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                val song = lyrics
+                when {
+                    lyricsLoading -> item { CircularProgressIndicator(color = Color.White, modifier = Modifier.size(28.dp)) }
+                    song?.instrumental == true -> item { Text("Esta canción es instrumental.", color = Color.White) }
+                    song != null && song.lines.isNotEmpty() -> {
+                        itemsIndexed(song.lines) { index, line ->
+                            Text(line.text.ifBlank { "♪" }, style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White.copy(alpha = if (index == active) 1f else 0.4f),
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    if (state.durationMs > 0) onSeek((line.timeMs.toFloat() / state.durationMs).coerceIn(0f, 1f))
+                                })
+                        }
+                        item { Text("Sincronizada · ${song.source}", color = OnSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
                     }
+                    !song?.plain.isNullOrBlank() -> {
+                        item { Text(song?.plain.orEmpty(), style = MaterialTheme.typography.titleMedium, color = Color.White) }
+                        item { Text("Letra sin sincronización", color = OnSurfaceVariant, style = MaterialTheme.typography.labelSmall) }
+                    }
+                    else -> item { Text("No encontramos la letra de esta canción.", color = Color.White) }
                 }
-            }, confirmButton = { TextButton(onClick = { showLyrics = false }) { Text("Cerrar") } })
+            }
+        }
     }
     if (showDownloadDialog) DownloadTypeDialog(state.title.orEmpty(), { showDownloadDialog = false }) { type ->
         showDownloadDialog = false
         onDownload(type)
+    }
+}
+
+@Composable
+private fun PlayerTab(label: String, onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = modifier) {
+        Text(label, style = MaterialTheme.typography.labelLarge,
+            color = Color.White.copy(alpha = if (enabled) 0.85f else 0.35f))
     }
 }

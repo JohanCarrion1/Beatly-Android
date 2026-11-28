@@ -2,9 +2,9 @@
 <resources>
     <string name="app_name">Beatly</string>
 
-    <string name="nav_home">Inicio</string>
+    <string name="nav_home">Principal</string>
     <string name="nav_search">Buscar</string>
-    <string name="nav_library">Tu biblioteca</string>
+    <string name="nav_library">Biblioteca</string>
     <string name="nav_create">Crear</string>
 
     <string name="auth_title">Inicia sesión</string>

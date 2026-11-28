@@ -155,6 +155,31 @@ class PlayerConnection(
         if (autoplay) setQueue(listOf(track)) else playTrack(track, fallbackQueue)
     }
 
+    /** Plays [track] and follows it with similar music, turning autoplay on. */
+    fun startRadio(track: Track) {
+        autoplay = true
+        scope.launch { userPreferences.setAutoplay(true) }
+        withController { mediaController ->
+            if (mediaController.repeatMode != Player.REPEAT_MODE_OFF) {
+                mediaController.repeatMode = Player.REPEAT_MODE_OFF
+                scope.launch { userPreferences.setRepeat(Player.REPEAT_MODE_OFF) }
+            }
+            setQueueInternal(mediaController, listOf(track), 0)
+        }
+    }
+
+    /** Queues [track] right after the current song. */
+    fun playNext(track: Track) {
+        withController { mediaController ->
+            if (mediaController.mediaItemCount == 0) {
+                setQueueInternal(mediaController, listOf(track), 0)
+            } else {
+                registerTracks(listOf(track))
+                mediaController.addMediaItem(mediaController.currentMediaItemIndex + 1, track.toMediaItem())
+            }
+        }
+    }
+
     /** Replaces what comes next with songs similar to the current one. */
     fun startRadioFromCurrent() {
         val mediaController = controller ?: return

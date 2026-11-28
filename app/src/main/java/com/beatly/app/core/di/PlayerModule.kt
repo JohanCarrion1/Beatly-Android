@@ -5,6 +5,7 @@ import com.beatly.app.core.recommendation.DataStoreTasteStore
 import com.beatly.app.core.recommendation.RecommendationEngine
 import com.beatly.app.core.recommendation.TasteStore
 import com.beatly.app.feature.player.presentation.PlayerViewModel
+import com.beatly.app.feature.player.presentation.TrackMenuViewModel
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -16,4 +17,5 @@ val playerModule = module {
     single { RecommendationEngine(get(), get()) }
     single { PlayerConnection(androidContext(), get(), get()) }
     viewModel { PlayerViewModel(get(), get(), get(), get()) }
+    viewModel { TrackMenuViewModel(get(), get(), get(), get()) }
 }

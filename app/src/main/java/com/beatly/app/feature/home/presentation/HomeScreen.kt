@@ -1,92 +1,77 @@
 package com.beatly.app.feature.home.presentation
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.PlaylistPlay
-import androidx.compose.material3.Surface
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.style.TextOverflow
-import com.beatly.app.core.domain.model.Playlist
-import com.beatly.app.core.designsystem.SurfaceVariant
-import com.beatly.app.feature.search.presentation.AlbumSection
-import com.beatly.app.feature.search.presentation.ArtistSection
-import com.beatly.app.feature.search.presentation.PlaylistSection
-import androidx.compose.material.icons.outlined.Podcasts
-import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.Icon
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.beatly.app.R
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.Primary
+import com.beatly.app.core.designsystem.component.ChipRow
 import com.beatly.app.core.designsystem.component.EmptyState
-import com.beatly.app.core.designsystem.component.HomeTopRow
+import com.beatly.app.core.designsystem.component.PillButton
+import com.beatly.app.core.designsystem.component.SkeletonRows
 import com.beatly.app.core.designsystem.component.UserAvatar
+import com.beatly.app.core.domain.model.Playlist
 import com.beatly.app.core.domain.model.Track
+import com.beatly.app.core.domain.util.TrackMatcher
+import com.beatly.app.feature.player.presentation.rememberDominantColor
+import com.beatly.app.feature.search.presentation.AlbumSection
+import com.beatly.app.feature.search.presentation.ArtistSection
+import com.beatly.app.feature.search.presentation.PlaylistSection
 import org.koin.androidx.compose.koinViewModel
 
-private const val MAX_MIX_TRACKS = 20
-
-private const val FILTER_ALL = "Todas"
-private const val FILTER_MUSIC = "Música"
-private const val FILTER_PODCASTS = "Podcasts"
-private const val FILTER_AUDIOBOOKS = "Audiolibros"
-
-private val HOME_FILTERS = listOf(FILTER_ALL, FILTER_MUSIC, FILTER_PODCASTS, FILTER_AUDIOBOOKS)
+private const val MAX_CARDS = 20
+private const val MAX_QUICK_PICKS = 20
+private const val BECAUSE_PREFIX = "Porque escuchas "
 
 private val HOME_GENRES = listOf(
-    "Pop",
-    "Rock",
-    "Electrónica",
-    "Hip Hop",
-    "Reggaetón",
-    "Jazz",
-    "Clásica",
-    "Metal",
-    "Country",
-    "R&B",
-    "K-Pop",
-    "Latina",
-    "Indie",
-    "Punk",
-    "Folk",
+    "Pop", "Rock", "Electrónica", "Hip Hop", "Reggaetón", "Jazz", "Clásica", "Metal", "Country",
+    "R&B", "K-Pop", "Latina", "Indie", "Punk", "Folk",
 )
 
 @Composable
 fun HomeScreen(
     userName: String,
     onOpenProfile: () -> Unit,
+    onOpenSearch: () -> Unit,
     onGenreClick: (String) -> Unit,
     onOpenLikes: () -> Unit,
     onOpenDownloads: () -> Unit,
@@ -102,86 +87,125 @@ fun HomeScreen(
     val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
     val likedTracks by viewModel.likedTracks.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
-    var selectedFilter by rememberSaveable { mutableStateOf(FILTER_ALL) }
+    val listState = rememberLazyListState()
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(top = Dimens.SpaceXs),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            androidx.compose.foundation.Image(
-                painter = androidx.compose.ui.res.painterResource(com.beatly.app.R.drawable.beatly_brand),
-                contentDescription = "Beatly",
-                modifier = Modifier.size(32.dp),
-            )
-            Text(
-                text = "Beatly",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(start = Dimens.SpaceSm).weight(1f),
-            )
-            UserAvatar(name = userName, photoUrl = photoUrl, onClick = onOpenProfile)
+    // The colour of the last cover washes over the top of the page and fades as you scroll.
+    val ambient = rememberDominantColor(recentTracks.firstOrNull()?.artworkUrl) ?: Primary
+    val ambientAlpha by remember {
+        derivedStateOf {
+            if (listState.firstVisibleItemIndex > 0) 0f
+            else (1f - listState.firstVisibleItemScrollOffset / 400f).coerceIn(0f, 1f)
         }
+    }
 
-        HomeTopRow(
-            userName = userName,
-            onProfileClick = onOpenProfile,
-            options = HOME_FILTERS,
-            selected = selectedFilter,
-            onSelect = { selectedFilter = it },
-            photoUrl = photoUrl,
-            showProfile = false,
+    Box(modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(360.dp)
+                .graphicsLayer { alpha = ambientAlpha }
+                .background(Brush.verticalGradient(listOf(ambient.copy(alpha = 0.42f), Color.Transparent))),
         )
-
-        Box(modifier = Modifier.weight(1f)) {
-            when {
-                selectedFilter == FILTER_PODCASTS -> EmptyState(
-                    icon = Icons.Outlined.Podcasts,
-                    title = "Aún no hay podcasts",
-                    subtitle = "Muy pronto podrás escuchar podcasts aquí.",
-                )
-
-                selectedFilter == FILTER_AUDIOBOOKS -> EmptyState(
-                    icon = Icons.AutoMirrored.Outlined.MenuBook,
-                    title = "Aún no hay audiolibros",
-                    subtitle = "Muy pronto podrás escuchar audiolibros aquí.",
-                )
-
-                else -> HomeContent(
-                    uiState = uiState,
-                    recentTracks = recentTracks,
-                    likedTracks = likedTracks,
-                    onGenreClick = onGenreClick,
-                    viewModel = viewModel,
-                    playlists = playlists,
-                    onOpenLikes = onOpenLikes,
-                    onOpenDownloads = onOpenDownloads,
-                    onPlaylistClick = onPlaylistClick,
-                    onArtistClick = onArtistClick,
-                    onAlbumClick = onAlbumClick,
-                    onCatalogPlaylistClick = onCatalogPlaylistClick,
-                )
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+            HomeHeader(userName, photoUrl, onOpenSearch, onOpenProfile)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = Dimens.SpaceLg),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                item(key = "moods") {
+                    ChipRow(HomeViewModel.MOODS.keys.toList(), uiState.mood, viewModel::selectMood)
+                }
+                if (uiState.mood != null) {
+                    if (uiState.isLoadingMood && uiState.moodTracks.isEmpty()) {
+                        item(key = "mood-loading") { SkeletonRows() }
+                    }
+                    if (uiState.moodTracks.isNotEmpty()) {
+                        item(key = "mood-tracks") {
+                            QuickPicksSection(
+                                title = uiState.mood.orEmpty(),
+                                tracks = uiState.moodTracks,
+                                onTrackClick = { viewModel.play(it, uiState.moodTracks) },
+                                onPlayAll = { viewModel.playAll(uiState.moodTracks) },
+                            )
+                        }
+                    }
+                    if (uiState.moodPlaylists.isNotEmpty()) {
+                        item(key = "mood-playlists") {
+                            PlaylistSection("Playlists", uiState.moodPlaylists, { onCatalogPlaylistClick(it.id) })
+                        }
+                    }
+                    if (!uiState.isLoadingMood && uiState.moodTracks.isEmpty() && uiState.moodPlaylists.isEmpty()) {
+                        item(key = "mood-empty") {
+                            EmptyState(
+                                icon = Icons.Outlined.SearchOff,
+                                title = "No se pudo cargar",
+                                subtitle = "Revisa tu conexión y vuelve a elegirlo.",
+                                modifier = Modifier.height(240.dp),
+                            )
+                        }
+                    }
+                } else {
+                    homeFeed(
+                        uiState = uiState,
+                        recentTracks = recentTracks,
+                        likedTracks = likedTracks,
+                        playlists = playlists,
+                        viewModel = viewModel,
+                        onGenreClick = onGenreClick,
+                        onOpenLikes = onOpenLikes,
+                        onOpenDownloads = onOpenDownloads,
+                        onPlaylistClick = onPlaylistClick,
+                        onArtistClick = onArtistClick,
+                        onAlbumClick = onAlbumClick,
+                        onCatalogPlaylistClick = onCatalogPlaylistClick,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun HomeContent(
+private fun HomeHeader(
+    userName: String,
+    photoUrl: String?,
+    onOpenSearch: () -> Unit,
+    onOpenProfile: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = Dimens.SpaceMd, end = Dimens.SpaceMd, top = 8.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.beatly_brand),
+            contentDescription = null,
+            modifier = Modifier.size(30.dp),
+        )
+        Text(
+            text = "Beatly",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White,
+            modifier = Modifier.padding(start = Dimens.SpaceSm).weight(1f),
+        )
+        IconButton(onClick = onOpenSearch) {
+            Icon(Icons.Outlined.Search, contentDescription = "Buscar", tint = Color.White)
+        }
+        UserAvatar(name = userName, photoUrl = photoUrl, onClick = onOpenProfile)
+    }
+}
+
+private fun androidx.compose.foundation.lazy.LazyListScope.homeFeed(
     uiState: HomeUiState,
     recentTracks: List<Track>,
     likedTracks: List<Track>,
-    onGenreClick: (String) -> Unit,
-    viewModel: HomeViewModel,
     playlists: List<Playlist>,
+    viewModel: HomeViewModel,
+    onGenreClick: (String) -> Unit,
     onOpenLikes: () -> Unit,
     onOpenDownloads: () -> Unit,
     onPlaylistClick: (Long) -> Unit,
@@ -189,166 +213,99 @@ private fun HomeContent(
     onAlbumClick: (String) -> Unit,
     onCatalogPlaylistClick: (String) -> Unit,
 ) {
-    val quickAccess = recentTracks.ifEmpty { uiState.quickAccessTracks }.take(6)
+    val because = uiState.sections.firstOrNull { it.title.startsWith(BECAUSE_PREFIX) }
+    // A few songs you just heard, then what goes with them.
+    val quickPicks = (
+        recentTracks.take(6) + because?.tracks.orEmpty() + likedTracks.take(6) + uiState.quickAccessTracks
+        )
+        .distinctBy { TrackMatcher.dedupeKey(it.title, it.artist) }
+        .distinctBy { it.id }
+        .take(MAX_QUICK_PICKS)
 
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = Dimens.SpaceLg),
-        verticalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
-    ) {
-        item(key = "library-shortcuts") {
-            Column(Modifier.padding(horizontal = Dimens.SpaceMd), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    LibraryShortcut("Tus me gusta", "${likedTracks.size} canciones", Icons.Filled.Favorite,
-                        onOpenLikes, Modifier.weight(1f))
-                    LibraryShortcut("Descargas", "Sin conexión", Icons.Filled.Download,
-                        onOpenDownloads, Modifier.weight(1f))
-                }
-                playlists.take(6).chunked(2).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { playlist -> LibraryShortcut(playlist.name, "Tu playlist", Icons.Filled.PlaylistPlay,
-                            { onPlaylistClick(playlist.id) }, Modifier.weight(1f)) }
-                        if (row.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-        if (uiState.isLoading && !uiState.hasContent) item(key = "loading") {
-            Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Primary) }
-        }
-        if (uiState.showsError) item(key = "retry") {
-            TextButton(onClick = viewModel::load) { Text("Reintentar recomendaciones", color = Primary) }
-        }
-        if (uiState.artists.isNotEmpty()) item(key = "artists") {
-            ArtistSection("Tus artistas", uiState.artists, { onArtistClick(it.id) })
-        }
-        if (uiState.mixes.isNotEmpty()) item(key = "mixes") {
-            PlaylistSection("Playlists para ti", uiState.mixes, { onCatalogPlaylistClick(it.id) })
-        }
-        if (uiState.albums.isNotEmpty()) item(key = "albums") {
-            AlbumSection("Álbumes para explorar", uiState.albums, { onAlbumClick(it.id) })
-        }
-        if (quickAccess.isNotEmpty()) {
-            item {
-                Column {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.SpaceMd),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Selección rápida",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(onClick = { viewModel.playAll(quickAccess) }) {
-                            Text("Reproducir todo", color = Primary)
-                        }
-                    }
-                    QuickAccessGrid(
-                        tracks = quickAccess,
-                        onClick = { track -> viewModel.play(track, quickAccess) },
-                    )
-                }
-            }
-        }
-
-        if (likedTracks.isNotEmpty()) {
-            item(key = "liked-tracks") {
-                HomeTracksSection(
-                    title = "Favoritos olvidados",
-                    tracks = likedTracks.take(MAX_MIX_TRACKS),
-                    onTrackClick = { track -> viewModel.play(track, likedTracks) },
-                )
-            }
-        }
-
-        if (recentTracks.isNotEmpty()) {
-            item(key = "recent-mix") {
-                HomeTracksSection(
-                    title = "Escuchado recientemente",
-                    tracks = recentTracks.take(MAX_MIX_TRACKS),
-                    onTrackClick = { track ->
-                        viewModel.play(track, recentTracks.take(MAX_MIX_TRACKS))
-                    },
-                )
-            }
-        }
-
-        items(uiState.sections, key = { it.title }) { section ->
-            HomeTracksSection(
-                title = section.title,
-                tracks = section.tracks,
-                onTrackClick = { track -> viewModel.play(track, section.tracks) },
+    if (quickPicks.isNotEmpty()) {
+        item(key = "quick-picks") {
+            QuickPicksSection(
+                title = "Selección rápida",
+                tracks = quickPicks,
+                onTrackClick = { viewModel.play(it, quickPicks) },
+                onPlayAll = { viewModel.playAll(quickPicks) },
             )
         }
-
-        item {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Por género",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(
-                        horizontal = Dimens.SpaceMd,
-                        vertical = Dimens.SpaceSm,
-                    ),
-                )
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = Dimens.SpaceMd),
-                    horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
-                ) {
-                    items(HOME_GENRES) { genre ->
-                        GenreTile(name = genre, onClick = { onGenreClick(genre) })
-                    }
-                }
+    }
+    if (uiState.isLoading && !uiState.hasContent) {
+        item(key = "loading") { SkeletonRows(rows = if (quickPicks.isEmpty()) 8 else 3) }
+    }
+    if (uiState.showsError) {
+        item(key = "retry") {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                PillButton("Reintentar recomendaciones", viewModel::load, outlined = true)
             }
         }
     }
-}
-
-@Composable
-private fun QuickAccessGrid(
-    tracks: List<Track>,
-    onClick: (Track) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Dimens.SpaceMd),
-        verticalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
-    ) {
-        tracks.chunked(2).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
-            ) {
-                row.forEach { track ->
-                    QuickAccessCard(
-                        track = track,
-                        onClick = { onClick(track) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (row.size == 1) {
-                    Spacer(Modifier.weight(1f))
-                }
-            }
+    if (recentTracks.isNotEmpty()) {
+        item(key = "recent") {
+            HomeTracksSection(
+                title = "Volver a escuchar",
+                tracks = recentTracks.take(MAX_CARDS),
+                onTrackClick = { viewModel.play(it, recentTracks.take(MAX_CARDS)) },
+            )
         }
     }
-}
-
-@Composable
-private fun LibraryShortcut(title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Surface(modifier = modifier.clickable(onClick = onClick), shape = RoundedCornerShape(8.dp), color = SurfaceVariant) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(icon, null, tint = Primary, modifier = Modifier.size(28.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Text(subtitle, style = MaterialTheme.typography.labelSmall)
-            }
+    if (because != null) {
+        item(key = "because") {
+            QuickPicksSection(
+                title = because.title.removePrefix(BECAUSE_PREFIX),
+                overline = "Similar a",
+                tracks = because.tracks,
+                onTrackClick = { viewModel.play(it, because.tracks) },
+                onPlayAll = { viewModel.playAll(because.tracks) },
+            )
         }
     }
+    if (likedTracks.isNotEmpty()) {
+        item(key = "liked-tracks") {
+            HomeTracksSection(
+                title = "Favoritos olvidados",
+                tracks = likedTracks.take(MAX_CARDS),
+                onTrackClick = { viewModel.play(it, likedTracks) },
+            )
+        }
+    }
+    item(key = "library") {
+        val entries = listOf(
+            LibraryEntry(
+                "Tus me gusta", "${likedTracks.size} canciones", Icons.Filled.Favorite,
+                listOf(Color(0xFF1DB954), Color(0xFF0B3D2E)), onOpenLikes,
+            ),
+            LibraryEntry(
+                "Descargas", "Sin conexión", Icons.Filled.Download,
+                listOf(Color(0xFF3D5AFE), Color(0xFF1A237E)), onOpenDownloads,
+            ),
+        ) + playlists.take(10).map { playlist ->
+            LibraryEntry(
+                playlist.name, "Tu playlist", Icons.AutoMirrored.Filled.PlaylistPlay,
+                listOf(Color(0xFF5E5E5E), Color(0xFF212121)),
+            ) { onPlaylistClick(playlist.id) }
+        }
+        LibraryShelf(entries)
+    }
+    if (uiState.mixes.isNotEmpty()) {
+        item(key = "mixes") {
+            PlaylistSection("Playlists para ti", uiState.mixes, { onCatalogPlaylistClick(it.id) })
+        }
+    }
+    if (uiState.artists.isNotEmpty()) {
+        item(key = "artists") { ArtistSection("Tus artistas", uiState.artists, { onArtistClick(it.id) }) }
+    }
+    if (uiState.albums.isNotEmpty()) {
+        item(key = "albums") { AlbumSection("Álbumes para explorar", uiState.albums, { onAlbumClick(it.id) }) }
+    }
+    items(uiState.sections.filter { it !== because }, key = { it.title }) { section ->
+        HomeTracksSection(
+            title = section.title,
+            tracks = section.tracks,
+            onTrackClick = { viewModel.play(it, section.tracks) },
+        )
+    }
+    item(key = "genres") { GenreShelf(HOME_GENRES, onGenreClick) }
 }

@@ -19,6 +19,12 @@ private val BeatlyColorScheme = darkColorScheme(
     onSurface = OnBackground,
     surfaceVariant = SurfaceVariant,
     onSurfaceVariant = OnSurfaceVariant,
+    // Neutral containers: the Material defaults tint sheets, menus and dialogs purple.
+    surfaceContainerLowest = Background,
+    surfaceContainerLow = Surface,
+    surfaceContainer = Surface,
+    surfaceContainerHigh = SurfaceVariant,
+    surfaceContainerHighest = SurfaceVariant,
     outline = OnSurfaceVariant,
     error = Error,
     onError = Color.Black,

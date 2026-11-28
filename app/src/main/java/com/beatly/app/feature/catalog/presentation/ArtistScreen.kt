@@ -7,6 +7,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -21,13 +25,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Surface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,11 +44,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.beatly.app.core.designsystem.Background
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.OnSurfaceVariant
 import com.beatly.app.core.designsystem.Primary
 import com.beatly.app.core.designsystem.component.ArtworkImage
-import com.beatly.app.core.designsystem.component.BeatlyTopBar
+import com.beatly.app.core.designsystem.component.CircleButton
+import com.beatly.app.core.designsystem.component.PillButton
 import com.beatly.app.core.designsystem.component.EmptyState
 import com.beatly.app.core.designsystem.component.FollowButton
 import com.beatly.app.core.designsystem.component.SectionHeader
@@ -73,14 +77,9 @@ fun ArtistScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val artist = state.artist
     var following by rememberSaveable(artistId) { mutableStateOf(false) }
+    var showAllSongs by rememberSaveable(artistId) { mutableStateOf(false) }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        BeatlyTopBar(
-            title = artist?.name.orEmpty(),
-            navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
-            onNavigationClick = onBack,
-        )
-
+    Box(modifier = modifier.fillMaxSize()) {
         when {
             state.isLoading -> Box(
                 modifier = Modifier.fillMaxSize(),
@@ -112,7 +111,7 @@ fun ArtistScreen(
                 if (state.topTracks.isNotEmpty()) {
                     item(key = "popular-header") {
                         SectionHeader(
-                            title = "Populares",
+                            title = "Canciones",
                             modifier = Modifier.padding(
                                 horizontal = Dimens.SpaceMd,
                                 vertical = Dimens.SpaceSm,
@@ -120,15 +119,29 @@ fun ArtistScreen(
                         )
                     }
                     items(
-                        state.topTracks,
+                        if (showAllSongs) state.topTracks else state.topTracks.take(SONGS_PREVIEW),
                         key = { it.id },
                     ) { track ->
+                        // Tapping any song still queues the whole list.
                         TrackListItem(
                             track = track,
                             onClick = { viewModel.play(track, state.topTracks) },
                         )
                     }
-
+                    if (state.topTracks.size > SONGS_PREVIEW) {
+                        item(key = "all-songs") {
+                            PillButton(
+                                text = if (showAllSongs) {
+                                    "Mostrar menos"
+                                } else {
+                                    "Mostrar las ${state.topTracks.size} canciones"
+                                },
+                                onClick = { showAllSongs = !showAllSongs },
+                                outlined = true,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
+                            )
+                        }
+                    }
                 }
 
                 if (state.isLoadingSongs) {
@@ -210,6 +223,19 @@ fun ArtistScreen(
                 }
             }
         }
+
+        // Floats over the artist's photo.
+        Surface(
+            onClick = onBack,
+            modifier = Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(8.dp).size(40.dp),
+            shape = CircleShape,
+            color = Color.Black.copy(alpha = 0.45f),
+            contentColor = Color.White,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Volver")
+            }
+        }
     }
 }
 
@@ -227,7 +253,7 @@ private fun ArtistHeader(
             .padding(bottom = Dimens.SpaceMd),
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().height(290.dp),
+            modifier = Modifier.fillMaxWidth().height(360.dp),
             contentAlignment = Alignment.BottomStart,
         ) {
             ArtworkImage(
@@ -240,49 +266,45 @@ private fun ArtistHeader(
             )
             Box(
                 modifier = Modifier.fillMaxSize().background(
-                    Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))),
+                    Brush.verticalGradient(0.4f to Color.Transparent, 1f to Background),
                 ),
             )
-            Row(
-                modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = artist.name,
-                    style = MaterialTheme.typography.headlineLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (artist.verified) {
-                    Spacer(Modifier.width(Dimens.SpaceSm))
-                    VerifiedBadge(size = 18.dp)
+            Column(modifier = Modifier.padding(horizontal = Dimens.SpaceMd)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = artist.name,
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (artist.verified) {
+                        Spacer(Modifier.width(Dimens.SpaceSm))
+                        VerifiedBadge(size = 18.dp)
+                    }
+                }
+                if (artist.fanCount > 0) {
+                    Text(
+                        text = formatFans(artist.fanCount),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = OnSurfaceVariant,
+                    )
                 }
             }
         }
-        if (artist.fanCount > 0) {
-            Text(
-                text = formatFans(artist.fanCount),
-                style = MaterialTheme.typography.bodyMedium,
-                color = OnSurfaceVariant,
-                modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceXs),
-            )
-        }
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.SpaceMd),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceMd),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FollowButton(following = following, onToggle = onToggleFollow)
-            OutlinedButton(onClick = onShuffle) {
-                Icon(Icons.Filled.Shuffle, contentDescription = null)
-                Text(text = "Aleatorio")
-            }
-            Button(onClick = onPlay) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Text(text = "Reproducir")
-            }
+            Spacer(Modifier.weight(1f))
+            CircleButton(Icons.Filled.Shuffle, "Aleatorio", onShuffle)
+            CircleButton(Icons.Filled.PlayArrow, "Reproducir", onPlay, size = 56.dp, filled = true)
         }
     }
 }
+
+private const val SONGS_PREVIEW = 5

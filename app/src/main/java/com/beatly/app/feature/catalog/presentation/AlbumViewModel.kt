@@ -58,4 +58,6 @@ class AlbumViewModel(
         val tracks = _uiState.value.tracks
         if (tracks.isNotEmpty()) playerConnection.setQueue(tracks, 0)
     }
+
+    fun shuffle() = playerConnection.setQueue(_uiState.value.tracks.shuffled())
 }

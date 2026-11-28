@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.beatly.app.core.designsystem.OnSurfaceVariant
 import com.beatly.app.core.designsystem.component.BeatlyTopBar
+import com.beatly.app.core.designsystem.component.CollectionHeader
 import com.beatly.app.core.designsystem.component.EmptyState
 import com.beatly.app.core.designsystem.component.TrackListItem
 import org.koin.androidx.compose.koinViewModel
@@ -37,7 +38,7 @@ fun PlaylistDetailScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         BeatlyTopBar(
-            title = playlist?.name ?: "Playlist",
+            title = "",
             navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
             onNavigationClick = onBack,
         )
@@ -50,6 +51,15 @@ fun PlaylistDetailScreen(
             )
         } else {
             LazyColumn(modifier = Modifier.fillMaxSize()) {
+                item(key = "header") {
+                    CollectionHeader(
+                        coverUrl = tracks.firstOrNull()?.artworkUrl,
+                        title = playlist?.name ?: "Playlist",
+                        details = "Tu playlist • ${tracks.size} canciones",
+                        onPlay = viewModel::playAll,
+                        onShuffle = viewModel::shuffle,
+                    )
+                }
                 items(tracks, key = { it.id }) { track ->
                     TrackListItem(
                         track = track,

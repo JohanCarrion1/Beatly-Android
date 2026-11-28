@@ -18,6 +18,7 @@ import com.beatly.app.core.domain.repository.PlaylistRepository
 import com.beatly.app.core.player.PlayerConnection
 import com.beatly.app.core.recommendation.RecommendationEngine
 import com.beatly.app.core.domain.util.networkResult
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -48,6 +49,11 @@ data class HomeUiState(
     val albums: List<Album> = emptyList(),
     val mixes: List<CatalogPlaylist> = emptyList(),
     val error: String? = null,
+    /** Chip chosen at the top of the home screen, with the music found for it. */
+    val mood: String? = null,
+    val moodTracks: List<Track> = emptyList(),
+    val moodPlaylists: List<CatalogPlaylist> = emptyList(),
+    val isLoadingMood: Boolean = false,
 ) {
     val hasContent: Boolean get() = sections.any { it.tracks.isNotEmpty() } || artists.isNotEmpty() || albums.isNotEmpty() || mixes.isNotEmpty()
 
@@ -66,6 +72,8 @@ class HomeViewModel(
     userPreferences: UserPreferences,
     private val recommendationEngine: RecommendationEngine,
 ) : ViewModel() {
+
+    private var moodJob: Job? = null
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -166,6 +174,30 @@ class HomeViewModel(
         }
     }
 
+    /** Shows music for a mood chip; choosing the same chip again goes back to the home feed. */
+    fun selectMood(label: String) {
+        moodJob?.cancel()
+        val query = MOODS[label]
+        if (query == null || _uiState.value.mood == label) {
+            _uiState.update {
+                it.copy(mood = null, moodTracks = emptyList(), moodPlaylists = emptyList(), isLoadingMood = false)
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(mood = label, moodTracks = emptyList(), moodPlaylists = emptyList(), isLoadingMood = true)
+        }
+        moodJob = viewModelScope.launch {
+            val playlists = networkResult { catalogRepository.searchPlaylists(query) }.orEmpty()
+            _uiState.update { it.copy(moodPlaylists = playlists) }
+            val tracks = playlists.firstOrNull()
+                ?.let { first -> networkResult { catalogRepository.playlistTracks(first.id) } }
+                .orEmpty()
+                .ifEmpty { networkResult { catalogRepository.searchTracks(query) }.orEmpty() }
+            _uiState.update { it.copy(moodTracks = tracks.take(MAX_MOOD_TRACKS), isLoadingMood = false) }
+        }
+    }
+
     fun play(track: Track, queue: List<Track>) {
         // Home rows mix unrelated artists: continue with music like the chosen song instead.
         // With autoplay off the row is played as it is.
@@ -222,13 +254,25 @@ class HomeViewModel(
         }
     }
 
-    private companion object {
-        val SECTION_QUERIES = listOf(
+    companion object {
+        /** Chip label to catalogue search. */
+        val MOODS = linkedMapOf(
+            "Para entrenar" to "entrenamiento gym",
+            "Relajación" to "relax en español",
+            "Para sentirte bien" to "buen rollo exitos",
+            "Fiesta" to "fiesta latina",
+            "Romance" to "romanticas en español",
+            "Concentración" to "concentracion instrumental",
+            "Tristeza" to "desamor",
+        )
+        private const val MAX_MOOD_TRACKS = 40
+
+        private val SECTION_QUERIES = listOf(
             "Tendencias globales" to "top hits 2026",
             "Nuevos lanzamientos" to "new music 2026",
             "Populares ahora" to "popular songs 2026",
         )
-        const val MAX_HOME_SECTIONS = 2
-        const val STOP_TIMEOUT_MS = 5_000L
+        private const val MAX_HOME_SECTIONS = 2
+        private const val STOP_TIMEOUT_MS = 5_000L
     }
 }

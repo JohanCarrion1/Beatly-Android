@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.9** (código Android **10**), preparada sobre la rama
+La versión actual es **1.1.10** (código Android **11**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,19 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.10
+
+- Interfaz rediseñada al estilo de YouTube Music, conservando el logo y el verde de Beatly:
+  fondo negro con un degradado según la portada, filas de canciones y portadas grandes.
+- Inicio: chips de estado de ánimo (reemplazan a los de Música, Podcasts y Audiolibros),
+  «Selección rápida» en páginas de cuatro canciones con «Reproducir todo» y estantes nuevos.
+- Menú ⋮ (o pulsación larga) en cada canción: radio, reproducir a continuación, añadir a la
+  cola, me gusta, playlist, descarga, ir al artista o álbum y compartir.
+- Barra inferior propia que ya no queda debajo de la barra de gestos, y mini reproductor con
+  progreso y botón de siguiente.
+- Búsqueda con filtros (Canciones, Artistas, Álbumes, Playlists), Biblioteca, artista, álbum,
+  playlists, cola y reproductor rediseñados. La letra se abre desde el reproductor.
 
 ## 1.1.9
 

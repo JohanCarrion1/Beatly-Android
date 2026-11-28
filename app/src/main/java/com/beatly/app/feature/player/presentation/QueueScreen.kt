@@ -10,6 +10,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material.icons.filled.Radio
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.beatly.app.core.designsystem.Overlay
+import com.beatly.app.core.designsystem.component.PillButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
@@ -19,7 +26,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,10 +52,11 @@ fun QueueScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Background),
+            .background(Background)
+            .navigationBarsPadding(),
     ) {
         BeatlyTopBar(
-            title = "Cola de reproducción",
+            title = "A continuación",
             navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
             onNavigationClick = onBack,
         )
@@ -75,12 +82,12 @@ fun QueueScreen(
             Switch(checked = state.autoplayEnabled, onCheckedChange = onAutoplayChange)
         }
         if (state.queue.isNotEmpty()) {
-            TextButton(
+            PillButton(
+                text = "Iniciar radio de esta canción",
                 onClick = onStartRadio,
-                modifier = Modifier.padding(horizontal = Dimens.SpaceSm),
-            ) {
-                Text(text = "Iniciar radio de esta canción", color = Primary)
-            }
+                icon = Icons.Filled.Radio,
+                modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceXs),
+            )
         }
 
         if (state.queue.isEmpty()) {
@@ -90,12 +97,16 @@ fun QueueScreen(
                 subtitle = "Reproduce una canción para llenar la cola.",
             )
         } else {
-            LazyColumn(modifier = Modifier.fillMaxSize()) {
+            val listState = rememberLazyListState(
+                initialFirstVisibleItemIndex = (state.currentIndex - 1).coerceAtLeast(0),
+            )
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 itemsIndexed(state.queue) { index, item ->
                     val isCurrent = index == state.currentIndex
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(if (isCurrent) Overlay else Color.Transparent)
                             .clickable { onItemClick(index) }
                             .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
                         verticalAlignment = Alignment.CenterVertically,
@@ -104,7 +115,7 @@ fun QueueScreen(
                             url = item.artworkUrl,
                             contentDescription = item.title,
                             modifier = Modifier.size(Dimens.ArtworkSm),
-                            cornerRadius = Dimens.RadiusSm,
+                            cornerRadius = 4.dp,
                         )
 
                         Column(

@@ -1,5 +1,6 @@
 package com.beatly.app.feature.search.presentation
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,13 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,13 +27,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.OnSurfaceVariant
+import com.beatly.app.core.designsystem.Surface
 import com.beatly.app.core.designsystem.component.ArtworkImage
 import com.beatly.app.core.designsystem.component.FollowButton
+import com.beatly.app.core.designsystem.component.PillButton
 import com.beatly.app.core.designsystem.component.SectionHeader
 import com.beatly.app.core.designsystem.component.VerifiedBadge
 import com.beatly.app.core.domain.model.Album
@@ -44,10 +46,7 @@ import com.beatly.app.core.domain.model.formatFans
 
 private val CARD_WIDTH = 150.dp
 
-/**
- * Tarjeta del artista principal de la búsqueda, estilo YouTube Music: foto, nombre, seguidores
- * y botones "Reproducir" / "Aleatorio" que lanzan TODAS sus canciones (discografía completa).
- */
+/** Top result of an artist search: photo, name, followers and "Reproducir" / "Aleatorio". */
 @Composable
 fun ArtistHeroCard(
     artist: Artist,
@@ -56,59 +55,53 @@ fun ArtistHeroCard(
     onShuffle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
+            .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Surface)
             .clickable(onClick = onArtistClick)
-            .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(Dimens.SpaceMd),
     ) {
-        ArtworkImage(
-            url = artist.pictureUrl,
-            contentDescription = artist.name,
-            modifier = Modifier.size(96.dp),
-            cornerRadius = 48.dp,
-            iconSize = Dimens.IconLg,
-            seed = artist.name,
-        )
-        Spacer(Modifier.width(Dimens.SpaceMd))
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = artist.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (artist.verified) {
-                    Spacer(Modifier.width(Dimens.SpaceXs))
-                    VerifiedBadge()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ArtworkImage(
+                url = artist.pictureUrl,
+                contentDescription = artist.name,
+                modifier = Modifier.size(72.dp),
+                cornerRadius = 36.dp,
+                iconSize = Dimens.IconLg,
+                seed = artist.name,
+            )
+            Spacer(Modifier.width(Dimens.SpaceMd))
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = artist.name,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (artist.verified) {
+                        Spacer(Modifier.width(Dimens.SpaceXs))
+                        VerifiedBadge()
+                    }
                 }
-            }
-            if (artist.fanCount > 0L) {
                 Text(
-                    text = formatFans(artist.fanCount),
+                    text = if (artist.fanCount > 0L) "Artista • ${formatFans(artist.fanCount)}" else "Artista",
                     style = MaterialTheme.typography.bodyMedium,
                     color = OnSurfaceVariant,
                     maxLines = 1,
                 )
             }
-            Spacer(Modifier.height(Dimens.SpaceSm))
-            Row {
-                Button(onClick = onPlay) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(Dimens.SpaceXs))
-                    Text(text = "Reproducir")
-                }
-                Spacer(Modifier.width(Dimens.SpaceSm))
-                OutlinedButton(onClick = onShuffle) {
-                    Icon(Icons.Filled.Shuffle, contentDescription = null)
-                    Spacer(Modifier.width(Dimens.SpaceXs))
-                    Text(text = "Aleatorio")
-                }
-            }
+        }
+        Spacer(Modifier.height(Dimens.SpaceMd))
+        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm)) {
+            PillButton("Reproducir", onPlay, Modifier.weight(1f), Icons.Filled.PlayArrow, filled = true)
+            PillButton("Aleatorio", onShuffle, Modifier.weight(1f), Icons.Filled.Shuffle, outlined = true)
         }
     }
 }
@@ -226,7 +219,7 @@ fun AlbumCard(
             url = album.coverUrl,
             contentDescription = album.title,
             modifier = Modifier.size(CARD_WIDTH),
-            cornerRadius = Dimens.RadiusMd,
+            cornerRadius = 6.dp,
             iconSize = Dimens.IconLg,
             seed = album.title,
         )
@@ -289,7 +282,7 @@ fun PlaylistCard(
             url = playlist.coverUrl,
             contentDescription = playlist.title,
             modifier = Modifier.size(CARD_WIDTH),
-            cornerRadius = Dimens.RadiusMd,
+            cornerRadius = 6.dp,
             iconSize = Dimens.IconLg,
             seed = playlist.title,
         )

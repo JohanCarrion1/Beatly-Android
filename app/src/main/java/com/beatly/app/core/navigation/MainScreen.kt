@@ -10,6 +10,7 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,6 +29,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.beatly.app.core.designsystem.Background
 import com.beatly.app.core.designsystem.component.CreatePlaylistDialog
+import com.beatly.app.core.designsystem.component.LocalNowPlayingId
+import com.beatly.app.core.designsystem.component.LocalTrackMenu
+import com.beatly.app.core.domain.model.Track
+import com.beatly.app.feature.player.presentation.TrackMenuSheet
 import com.beatly.app.feature.catalog.presentation.AlbumScreen
 import com.beatly.app.feature.catalog.presentation.ArtistScreen
 import com.beatly.app.feature.catalog.presentation.CatalogPlaylistScreen
@@ -101,6 +106,13 @@ fun MainScreen(modifier: Modifier = Modifier) {
         }
     }
 
+    var menuTrack by remember { mutableStateOf<Track?>(null) }
+    val openTrackMenu: (Track) -> Unit = remember { { track -> menuTrack = track } }
+
+    CompositionLocalProvider(
+        LocalTrackMenu provides openTrackMenu,
+        LocalNowPlayingId provides playerState.mediaId,
+    ) {
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
@@ -125,6 +137,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
                         MiniPlayer(
                             state = playerState,
                             onPlayPause = playerViewModel::playPause,
+                            onNext = playerViewModel::next,
                             onClick = {
                                 navController.navigate(BeatlyDestinations.PLAYER) {
                                     launchSingleTop = true
@@ -148,6 +161,13 @@ fun MainScreen(modifier: Modifier = Modifier) {
                     HomeScreen(
                         userName = userName,
                         onOpenProfile = { scope.launch { drawerState.open() } },
+                        onOpenSearch = {
+                            navController.navigate(BeatlyDestinations.SEARCH) {
+                                popUpTo(BeatlyDestinations.HOME) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
                         onGenreClick = { genre ->
                             searchSeed = genre
                             navController.navigate(BeatlyDestinations.SEARCH) {
@@ -252,6 +272,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
                     onDownload = playerViewModel::download,
                     onCancelDownload = playerViewModel::cancelDownload,
                     onRemoveDownload = playerViewModel::removeDownload,
+                    onStartRadio = playerViewModel::startRadio,
                 )
             }
             composable(BeatlyDestinations.QUEUE) {
@@ -270,6 +291,16 @@ fun MainScreen(modifier: Modifier = Modifier) {
             }
         }
 
+    }
+
+    menuTrack?.let { track ->
+        TrackMenuSheet(
+            track = track,
+            onDismiss = { menuTrack = null },
+            onOpenArtist = { navController.navigate(BeatlyDestinations.artist(it)) },
+            onOpenAlbum = { navController.navigate(BeatlyDestinations.album(it)) },
+        )
+    }
     }
 
     if (showCreatePlaylist) {
