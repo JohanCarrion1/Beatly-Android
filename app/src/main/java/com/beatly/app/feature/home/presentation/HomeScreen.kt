@@ -181,9 +181,9 @@ private fun HomeHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
-            painter = painterResource(R.drawable.beatly_brand),
+            painter = painterResource(R.drawable.beatly_logo),
             contentDescription = null,
-            modifier = Modifier.size(30.dp),
+            modifier = Modifier.size(34.dp),
         )
         Text(
             text = "Beatly",

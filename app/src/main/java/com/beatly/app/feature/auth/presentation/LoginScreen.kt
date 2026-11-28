@@ -71,9 +71,9 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Image(
-                painter = painterResource(id = R.drawable.ic_splash_logo),
+                painter = painterResource(id = R.drawable.beatly_logo),
                 contentDescription = null,
-                modifier = Modifier.size(Dimens.ArtworkMd),
+                modifier = Modifier.size(132.dp),
             )
             Spacer(Modifier.height(Dimens.SpaceLg))
             Text(

@@ -2,6 +2,7 @@ package com.beatly.app.core.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.datasource.DefaultDataSource
@@ -16,11 +17,17 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.beatly.app.MainActivity
 import com.beatly.app.core.common.NetworkConstants
 import com.beatly.app.core.data.preferences.UserPreferences
+import com.beatly.app.core.domain.repository.LikeRepository
 import com.beatly.app.core.domain.repository.MusicRepository
 import com.beatly.app.core.recommendation.RecommendationEngine
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,6 +41,7 @@ import org.koin.android.ext.android.inject
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
@@ -50,9 +58,10 @@ class PlaybackService : MediaSessionService() {
     private val preferences: UserPreferences by inject()
     private val registry: TrackRegistry by inject()
     private var radio: RadioController? = null
+    private val likes: LikeRepository by inject()
+    private var likedIds: Set<String> = emptySet()
     private var skippedInARow = 0
 
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
 
@@ -166,7 +175,73 @@ class PlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent())
+            .setCallback(sessionCallback)
+            .setMediaButtonPreferences(NotificationButtons.build(liked = false, shuffleEnabled = false))
             .build()
+
+        // The heart and shuffle icons follow the app: another song, a like made inside it, etc.
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) =
+                refreshNotificationButtons()
+
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) =
+                refreshNotificationButtons()
+        })
+        scope.launch {
+            likes.observeLikedIds().collect { ids ->
+                likedIds = ids
+                refreshNotificationButtons()
+            }
+        }
+    }
+
+    private val sessionCallback = object : MediaSession.Callback {
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult = NotificationButtons.connectionResult(session)
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            val player = session.player
+            when (customCommand.customAction) {
+                NotificationButtons.ACTION_TOGGLE_LIKE -> {
+                    val track = currentTrack(player)
+                        ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+                    scope.launch { likes.toggleLike(track) }
+                }
+
+                NotificationButtons.ACTION_TOGGLE_SHUFFLE -> {
+                    val enabled = !player.shuffleModeEnabled
+                    player.shuffleModeEnabled = enabled
+                    scope.launch { preferences.setShuffle(enabled) }
+                }
+
+                else -> return Futures.immediateFuture(SessionResult(SessionError.ERROR_NOT_SUPPORTED))
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
+    }
+
+    private fun currentTrack(player: Player): com.beatly.app.core.domain.model.Track? {
+        val item = player.currentMediaItem ?: return null
+        return registry[item.mediaId]
+            ?: item.localConfiguration?.uri?.toString()?.let(PlaybackRequest::decode)
+    }
+
+    private fun refreshNotificationButtons() {
+        val session = mediaSession ?: return
+        val player = session.player
+        session.setMediaButtonPreferences(
+            NotificationButtons.build(
+                liked = player.currentMediaItem?.mediaId?.let { it in likedIds } == true,
+                shuffleEnabled = player.shuffleModeEnabled,
+            ),
+        )
     }
 
     /** A song without audio must not freeze the queue: say so and move on (a few times at most). */
