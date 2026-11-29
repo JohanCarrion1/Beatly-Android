@@ -8,7 +8,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
-import com.beatly.app.core.common.NetworkConstants
+import android.widget.Toast
 import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.DownloadRepository
@@ -27,14 +27,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 class DownloadManager(
     private val context: Context,
-    private val client: OkHttpClient,
+    private val covers: CoverStore,
+    private val coverFetcher: CoverFetcher,
     private val audioCache: com.beatly.app.core.player.AudioCache,
     private val downloadRepository: DownloadRepository,
     private val scope: CoroutineScope,
@@ -53,6 +53,7 @@ class DownloadManager(
                 .map { tracks -> tracks.map { it.id }.toSet() }
                 .collect { ids -> completedIds.value = ids }
         }
+        scope.launch(Dispatchers.IO) { fetchMissingCovers() }
     }
 
     fun download(track: Track, type: DownloadType = DownloadType.INTERNAL) {
@@ -62,14 +63,9 @@ class DownloadManager(
 
         jobs[track.id] = scope.launch {
             try {
-                withContext(Dispatchers.IO) {
-                    // Read through the same persistent cache as playback. Resolution occurs only on a miss.
-                    when (type) {
-                        DownloadType.INTERNAL -> downloadInternal(track, track.audioUrl)
-                        DownloadType.LOCAL -> downloadLocal(track, track.audioUrl)
-                    }
-                }
+                val message = withContext(Dispatchers.IO) { save(track, type) }
                 active.update { it - track.id }
+                notify(message)
             } catch (cancelled: CancellationException) {
                 active.update { it - track.id }
                 throw cancelled
@@ -84,6 +80,7 @@ class DownloadManager(
                         )
                         )
                 }
+                notify("No se pudo descargar «${track.title}»: ${error.message ?: "inténtalo de nuevo"}")
             } finally {
                 jobs.remove(track.id)
             }
@@ -115,120 +112,154 @@ class DownloadManager(
         }
     }
 
-    /** Downloads into the app-private folder, playable offline only from inside Beatly. */
-    private suspend fun downloadInternal(track: Track, url: String) {
-        val destination = internalFile(track, url)
-        saveAudio(track, destination) { fraction ->
-            active.update {
-                it + (track.id to DownloadProgress(track.id, DownloadState.DOWNLOADING, fraction))
-            }
-        }
-        val header = destination.inputStream().use { input -> ByteArray(32).let { bytes ->
-            val count = input.read(bytes)
-            bytes.copyOf(count.coerceAtLeast(0))
-        } }
-        val (ext, _) = audioFormat(header, url)
-        val formatted = File(destination.parentFile, "${destination.nameWithoutExtension}.$ext")
-        if (formatted != destination) {
-            destination.copyTo(formatted, overwrite = true)
-            destination.delete()
-        }
-        downloadRepository.saveDownload(
-            track = track.copy(previewOnly = false),
-            type = DownloadType.INTERNAL,
-            filePath = formatted.absolutePath,
-            localUri = Uri.fromFile(formatted).toString(),
-        )
-        Log.d(TAG, "Descarga interna lista: ${destination.absolutePath}")
-    }
-
     /**
-     * Descarga la canción AL TELÉFONO con todo incluido: la app baja el audio ella misma con sus
-     * propias cabeceras (el gestor de descargas del sistema fallaba con los streams de YouTube),
-     * le incrusta la portada y el título/artista DENTRO del archivo ([AudioTagger]) y la guarda en
-     * la música del teléfono (Music/Beatly vía MediaStore), de modo que cualquier reproductor la
-     * muestre con su portada y su información. La fila en BD apunta al archivo local, así que la
-     * canción también suena sin conexión desde la propia app.
+     * Baja el audio con la misma caché persistente que la reproducción, consigue la portada y lo
+     * guarda donde se pidió. Devuelve el aviso para el usuario.
      */
-    private suspend fun downloadLocal(track: Track, url: String) {
-        val temp = File(context.cacheDir, "beatly_dl_${track.id.hashCode().toUInt().toString(16)}.part")
+    private suspend fun save(track: Track, type: DownloadType): String {
+        val work = File(context.cacheDir, "beatly-dl/${track.id.hashCode().toUInt().toString(16)}")
+        work.deleteRecursively()
+        work.mkdirs()
         try {
-            saveAudio(track, temp) { fraction ->
+            var audio = File(work, "audio")
+            saveAudio(track, audio) { fraction ->
                 active.update {
                     it + (track.id to DownloadProgress(track.id, DownloadState.DOWNLOADING, fraction))
                 }
             }
-            val audio = withContext(Dispatchers.IO) { temp.readBytes() }
-            val cover = fetchCover(track.artworkUrl)
-            val tagged = tagAudio(audio, track, cover)
-            val (ext, mime) = audioFormat(audio, url)
-            val stored = publishToMusicLibrary(tagged, displayFileName(track, ext), mime, track)
-                ?: error("No se pudo guardar en la música del teléfono")
-            downloadRepository.saveDownload(
-                track = track,
-                type = DownloadType.LOCAL,
-                filePath = stored,
-                localUri = stored,
-            )
-            Log.d(TAG, "Descarga pública lista: $stored")
-        } finally {
-            runCatching { temp.delete() }
-        }
-    }
-
-    /** Descarga la portada del artwork de la canción (i.ytimg/Deezer); si falla, se sigue sin ella. */
-    private suspend fun fetchCover(url: String?): ByteArray? {
-        if (url.isNullOrBlank()) return null
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                client.newCall(
-                    Request.Builder().url(url).header("User-Agent", NetworkConstants.USER_AGENT).build()
-                ).execute().use { response ->
-                    if (response.isSuccessful) response.body?.bytes() else null
+            var format = formatOf(audio)
+            // Una lista de transmisión no sirve como archivo y WebM no admite portada: probar otra fuente.
+            if (format == null || (format == AudioFormat.WEBM && type == DownloadType.LOCAL)) {
+                val other = File(work, "audio-alternative")
+                val otherFormat = alternativeAudio(track, other)
+                if (otherFormat != null && (format == null || otherFormat != AudioFormat.WEBM)) {
+                    audio = other
+                    format = otherFormat
                 }
-            }.getOrNull()
+            }
+            if (format == null) error("Esta fuente no permite guardar la canción")
+
+            val cover = coverFetcher.fetch(track) ?: covers.read(track.id)
+            // La portada se guarda antes que la descarga para que aparezca junto con ella.
+            if (cover != null) runCatching { covers.save(track.id, cover) }
+
+            val previous = downloadRepository.observeDownload(track.id).first()
+            val message: String
+            val path: String
+            val uri: String
+            if (type == DownloadType.INTERNAL) {
+                val destination = File(File(context.filesDir, INTERNAL_DIR), "${safeName(track)}.${format.extension}")
+                move(audio, destination)
+                path = destination.absolutePath
+                uri = Uri.fromFile(destination).toString()
+                message = "«${track.title}» descargada en Beatly" +
+                    if (cover == null) " (sin portada: no se pudo obtener)" else ""
+            } else {
+                val (file, tagged) = prepareForPhone(work, audio, format, track, cover)
+                path = publishToMusicLibrary(file, displayFileName(track, format.extension), format.mime, track)
+                uri = path
+                message = "«${track.title}» guardada en Música/Beatly" + when {
+                    cover == null -> " (sin portada: no se pudo obtener)"
+                    !tagged -> " (este formato no admite portada dentro del archivo)"
+                    else -> " con su portada"
+                }
+            }
+            downloadRepository.saveDownload(
+                track = track.copy(previewOnly = false),
+                type = type,
+                filePath = path,
+                localUri = uri,
+            )
+            // Al cambiar entre interno y local (o repetir la descarga) no queda el archivo anterior.
+            previous?.filePath?.takeIf { it != path }?.let(::deleteStored)
+            Log.d(TAG, "Descarga lista: $path")
+            return message
+        } finally {
+            work.deleteRecursively()
         }
     }
 
-    /** Incrusta metadatos + portada cuando el formato lo permite; si algo falla, se guarda tal cual. */
-    private fun tagAudio(audio: ByteArray, track: Track, cover: ByteArray?): ByteArray =
-        runCatching {
-            when {
-                AudioTagger.isMp3(audio) ->
-                    AudioTagger.tagMp3(audio, track.title, track.artist, track.album, cover)
-                AudioTagger.isM4a(audio) && cover != null ->
-                    AudioTagger.tagM4a(audio, cover) ?: audio
-                else -> audio
-            }
-        }.getOrDefault(audio)
+    /** Deja el audio listo para otros reproductores: M4A normal, con título, artista y portada. */
+    private fun prepareForPhone(
+        work: File,
+        audio: File,
+        format: AudioFormat,
+        track: Track,
+        cover: ByteArray?,
+    ): Pair<File, Boolean> {
+        var source = audio
+        if (format == AudioFormat.M4A && runCatching { Mp4Tagger.isFragmented(audio) }.getOrDefault(false)) {
+            val remuxed = File(work, "remuxed.m4a")
+            if (Mp4Remuxer.remux(audio, remuxed)) source = remuxed
+        }
+        val tagged = File(work, "tagged.${format.extension}")
+        val tags = AudioTags(track.title, track.artist, track.album, cover)
+        val done = runCatching { AudioTagger.tag(format, source, tagged, tags) }
+            .onFailure { Log.w(TAG, "No se pudo etiquetar ${track.id}", it) }
+            .getOrDefault(false)
+        return (if (done) tagged else source) to done
+    }
 
-    /** Detecta el formato real por el contenido (las URLs de YouTube no traen extensión fiable). */
-    private fun audioFormat(audio: ByteArray, url: String): Pair<String, String> = when {
-        AudioTagger.isMp3(audio) -> "mp3" to "audio/mpeg"
-        AudioTagger.isM4a(audio) -> "m4a" to "audio/mp4"
-        url.contains("webm", ignoreCase = true) || url.contains("opus", ignoreCase = true) ->
-            "webm" to "audio/webm"
-        audio.take(4) == listOf(0x1a.toByte(), 0x45.toByte(), 0xdf.toByte(), 0xa3.toByte()) ->
-            "webm" to "audio/webm"
-        else -> "m4a" to "audio/mp4"
+    private suspend fun alternativeAudio(track: Track, destination: File): AudioFormat? = try {
+        if (audioCache.refresh(track)) {
+            // Sin esto se volvería a leer de la caché el mismo audio que no sirvió.
+            audioCache.invalidate(track.id)
+            audioCache.save(track, destination)
+            formatOf(destination)
+        } else {
+            null
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        Log.w(TAG, "Sin fuente alternativa para ${track.id}: ${error.message}")
+        null
+    }
+
+    /** Las descargas hechas con versiones anteriores no guardaban la portada: se completan solas. */
+    private suspend fun fetchMissingCovers() {
+        downloadRepository.observeDownloads().first()
+            .filter { covers.uriFor(it.id) == null }
+            .forEach { track ->
+                runCatching { coverFetcher.fetch(track)?.let { covers.save(track.id, it) } }
+            }
+    }
+
+    private suspend fun notify(message: String) = withContext(Dispatchers.Main) {
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
+
+    private fun formatOf(file: File): AudioFormat? = file.inputStream().use { input ->
+        val header = ByteArray(32)
+        val count = input.read(header)
+        AudioTagger.detect(header.copyOf(count.coerceAtLeast(0)))
+    }
+
+    private fun move(source: File, destination: File) {
+        destination.parentFile?.mkdirs()
+        if (!source.renameTo(destination)) source.copyTo(destination, overwrite = true)
     }
 
     private fun displayFileName(track: Track, extension: String): String {
-        val title = track.title.trim().replace(INVALID_CHARS, "_").ifBlank { DEFAULT_NAME }.take(MAX_NAME_LENGTH)
-        val artist = track.artist.trim().replace(INVALID_CHARS, "_").take(24)
-        return if (artist.isBlank()) "${title}.$extension" else "${title} - $artist.$extension"
+        val title = clean(track.title, MAX_NAME_LENGTH).ifBlank { DEFAULT_NAME }
+        val artist = clean(track.artist, MAX_ARTIST_LENGTH)
+        return if (artist.isBlank()) "$title.$extension" else "$title - $artist.$extension"
     }
 
+    /** Quita solo lo que un nombre de archivo no admite; tildes y eñes se quedan. */
+    private fun clean(text: String, length: Int): String =
+        text.replace(INVALID_CHARS, "_").trim().trimStart('.').take(length).trim()
+
     /**
-     * Guarda el archivo en la música pública del teléfono. Android 10+ usa MediaStore (sin
-     * permisos); en versiones anteriores escribe en la carpeta Music pública y la indexa.
+     * Guarda el archivo en la música pública del teléfono (Music/Beatly). Android 10+ usa MediaStore
+     * (sin permisos); en versiones anteriores escribe en la carpeta Music pública y la indexa.
      */
     private fun publishToMusicLibrary(
-        bytes: ByteArray,
+        source: File,
         fileName: String,
         mime: String,
         track: Track,
-    ): String? = runCatching {
+    ): String = try {
         val resolver = context.contentResolver
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
@@ -241,9 +272,10 @@ class DownloadManager(
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            val uri = resolver.insert(collection, values) ?: error("MediaStore rechazó la canción")
+            val uri = resolver.insert(collection, values) ?: error("el teléfono rechazó el archivo")
             try {
-                resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("No se pudo escribir el audio")
+                resolver.openOutputStream(uri)?.use { output -> source.inputStream().use { it.copyTo(output) } }
+                    ?: error("no se pudo escribir el archivo")
                 val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
                 resolver.update(uri, done, null, null)
                 uri.toString()
@@ -257,29 +289,27 @@ class DownloadManager(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
                 LOCAL_DIR,
             )
-            if (!dir.exists() && !dir.mkdirs()) error("No se pudo crear la carpeta de música")
+            if (!dir.exists() && !dir.mkdirs()) error("sin permiso para crear la carpeta de música")
             var destination = File(dir, fileName)
-            if (destination.exists()) {
-                val base = fileName.substringBeforeLast('.')
-                val ext = fileName.substringAfterLast('.', "mp3")
-                var index = 1
-                while (destination.exists()) {
-                    destination = File(dir, "${base} ($index).$ext")
-                    index++
-                }
+            var index = 1
+            while (destination.exists()) {
+                destination = File(dir, "${fileName.substringBeforeLast('.')} (${index++}).${fileName.substringAfterLast('.')}")
             }
-            destination.writeBytes(bytes)
+            source.copyTo(destination)
             MediaScannerConnection.scanFile(context, arrayOf(destination.absolutePath), arrayOf(mime), null)
             Uri.fromFile(destination).toString()
         }
-    }.getOrNull()
+    } catch (error: Exception) {
+        throw IOException("No se pudo guardar en la música del teléfono (${error.message})", error)
+    }
 
     /** Borra una descarga: content:// (música moderna) o ruta de archivo tradicional. */
     private fun deleteStored(path: String) {
         if (path.startsWith("content://")) {
             runCatching { context.contentResolver.delete(Uri.parse(path), null, null) }
         } else {
-            runCatching { File(path).delete() }
+            val file = if (path.startsWith("file:")) Uri.parse(path).path.orEmpty() else path
+            runCatching { File(file).delete() }
         }
     }
 
@@ -305,29 +335,15 @@ class DownloadManager(
             audioCache.save(track, file, progress)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: java.io.IOException) {
+        } catch (error: IOException) {
             if (!audioCache.refresh(track)) throw error
             audioCache.save(track, file, progress)
         }
     }
 
-    private fun internalFile(track: Track, url: String): File {
-        val directory = File(context.filesDir, INTERNAL_DIR)
-        return File(directory, "${safeName(track)}.${extension(url)}")
-    }
-
     private fun safeName(track: Track): String {
-        val base = track.title.trim().ifBlank { DEFAULT_NAME }
-        val sanitized = base.replace(INVALID_CHARS, "_").take(MAX_NAME_LENGTH)
-        return "${sanitized}_${track.id.hashCode().toUInt().toString(16)}"
-    }
-
-    private fun extension(url: String): String {
-        val path = url.substringBefore('?').substringBefore('#')
-        val candidate = path.substringAfterLast('.', "")
-        return candidate.lowercase()
-            .takeIf { it.length in 2..4 && it.all(Char::isLetterOrDigit) }
-            ?: DEFAULT_EXTENSION
+        val base = clean(track.title, MAX_NAME_LENGTH).ifBlank { DEFAULT_NAME }
+        return "${base}_${track.id.hashCode().toUInt().toString(16)}"
     }
 
     private companion object {
@@ -337,9 +353,8 @@ class DownloadManager(
         const val MUSIC_RELATIVE_PATH = "Music/Beatly"
         const val UNKNOWN_ARTIST = "Artista desconocido"
         const val DEFAULT_NAME = "pista"
-        const val DEFAULT_EXTENSION = "mp3"
         const val MAX_NAME_LENGTH = 48
-        const val BUFFER_SIZE = 8 * 1024
-        val INVALID_CHARS = Regex("[^A-Za-z0-9._ -]")
+        const val MAX_ARTIST_LENGTH = 24
+        val INVALID_CHARS = Regex("[\\\\/:*?\"<>|\\x00-\\x1F]")
     }
 }

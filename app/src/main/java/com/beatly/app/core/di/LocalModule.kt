@@ -49,5 +49,5 @@ val localModule = module {
 
     single<LikeRepository> { LikeRepositoryImpl(get(), get()) }
     single<PlaylistRepository> { PlaylistRepositoryImpl(get(), get()) }
-    single<DownloadRepository> { DownloadRepositoryImpl(get(), get()) }
+    single<DownloadRepository> { DownloadRepositoryImpl(get(), get(), get()) }
 }

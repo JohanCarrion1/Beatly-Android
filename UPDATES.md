@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.11** (código Android **12**), preparada sobre la rama
+La versión actual es **1.1.12** (código Android **13**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,18 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.12
+
+- Descarga Local: corregido un error que podía dañar el audio de canciones M4A al guardarlas.
+- La portada, el título, el artista y el álbum quedan dentro del archivo en Música/Beatly (M4A
+  y MP3). Los M4A de YouTube se convierten a M4A normal para que otros reproductores los abran.
+- Descarga Interna: la portada se guarda en el teléfono y se ve sin conexión. Las descargas
+  anteriores completan su portada al abrir la app.
+- Aviso en pantalla al terminar una descarga o si falla, con el motivo.
+- Los nombres de archivo conservan tildes y eñes; al repetir una descarga no queda la copia anterior.
+- Las canciones descargadas en Local con versiones anteriores hay que eliminarlas y volver a
+  descargarlas.
 
 ## 1.1.11
 
