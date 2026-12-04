@@ -5,6 +5,9 @@ import com.beatly.app.core.domain.session.SessionManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.stateIn
 
 class DataStoreSessionManager(
@@ -12,8 +15,22 @@ class DataStoreSessionManager(
     scope: CoroutineScope,
 ) : SessionManager {
 
-    override val isLoggedIn: StateFlow<Boolean> =
-        userPreferences.isLoggedIn.stateIn(scope, SharingStarted.Eagerly, false)
+    private val loggedIn = MutableStateFlow(false)
+    private val ready = MutableStateFlow(false)
+
+    // One collector sets both, in this order, so "ready" never shows a stale "logged out".
+    init {
+        scope.launch {
+            userPreferences.isLoggedIn.collect { value ->
+                loggedIn.value = value
+                ready.value = true
+            }
+        }
+    }
+
+    override val isLoggedIn: StateFlow<Boolean> = loggedIn.asStateFlow()
+
+    override val isReady: StateFlow<Boolean> = ready.asStateFlow()
 
     override val email: StateFlow<String?> =
         userPreferences.email.stateIn(scope, SharingStarted.Eagerly, null)

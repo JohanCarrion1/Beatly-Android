@@ -25,6 +25,7 @@ class AuthViewModel(
 ) : ViewModel() {
 
     val isLoggedIn: StateFlow<Boolean> = sessionManager.isLoggedIn
+    val isReady: StateFlow<Boolean> = sessionManager.isReady
 
     private val _uiState = MutableStateFlow(LoginUiState())
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()

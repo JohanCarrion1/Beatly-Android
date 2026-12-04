@@ -194,6 +194,9 @@ val networkModule = module {
             invidious = get<SearchSource>(named("invidiousSource")) as InvidiousSource,
             archive = get<SearchSource>(named("archiveSource")) as ArchiveSource,
             enabledSourcesProvider = { prefs.enabledSourcesSnapshot() },
+            memory = com.beatly.app.core.data.repository.StreamMemory(
+                java.io.File(androidContext().noBackupFilesDir, "stream-memory.tsv"),
+            ),
         )
     }
 }

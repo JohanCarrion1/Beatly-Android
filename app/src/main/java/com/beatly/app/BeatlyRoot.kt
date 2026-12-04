@@ -11,8 +11,12 @@ import org.koin.androidx.compose.koinViewModel
 @Composable
 fun BeatlyRoot() {
     val authViewModel: AuthViewModel = koinViewModel()
+    val isReady by authViewModel.isReady.collectAsStateWithLifecycle()
     val isLoggedIn by authViewModel.isLoggedIn.collectAsStateWithLifecycle()
     val uiState by authViewModel.uiState.collectAsStateWithLifecycle()
+
+    // The splash screen stays up until the saved session is known: no login flash for signed-in users.
+    if (!isReady) return
 
     if (isLoggedIn) {
         MainScreen()

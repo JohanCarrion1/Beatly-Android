@@ -139,7 +139,8 @@ class PlaybackService : MediaSessionService() {
                 // moving on beats freezing the queue. Offline, keep the song so it can be retried.
                 if (exhausted || !error.isRecoverableAudioError() || known == null) {
                     android.util.Log.w("BeatlyPlayer", "No se pudo reproducir \"$title\": ${error.errorCodeName}")
-                    if (isOnline() || !exhausted) skipUnavailable(player, title)
+                    // Offline, songs played before still work from the cache: only skip the ones that are not.
+                    if (isOnline() || !audioCache.isCached(item.mediaId)) skipUnavailable(player, title)
                     return
                 }
                 val track = known

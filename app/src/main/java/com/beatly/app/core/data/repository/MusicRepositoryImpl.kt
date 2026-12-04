@@ -34,6 +34,7 @@ class MusicRepositoryImpl(
     private val invidious: InvidiousSource? = null,
     private val archive: ArchiveSource? = null,
     private val enabledSourcesProvider: suspend () -> Set<TrackSource> = { TrackSource.entries.toSet() },
+    private val memory: StreamMemory? = null,
 ) : MusicRepository {
     private data class CachedStream(val track: Track, val expiresAt: Long)
     private val streams = ConcurrentHashMap<String, CachedStream>()
@@ -78,10 +79,22 @@ class MusicRepositoryImpl(
         val saved = downloads?.observeDownloads()?.let { it.first() }
             ?.firstOrNull { it.id == track.id && !it.localUri.isNullOrBlank() }
         if (saved != null) return track.copy(localUri = saved.localUri, previewOnly = false)
-        if (forceRefresh) streams.remove(track.id)
+        if (forceRefresh) {
+            streams.remove(track.id)
+            memory?.remove(track.id)
+        }
         streams[track.id]?.let {
             if (it.expiresAt > System.currentTimeMillis() && it.track.audioUrl !in excludedAudioUrls) return it.track
             streams.remove(track.id, it)
+        }
+        // A link that worked earlier (even before the app was closed) saves searching again.
+        if (!forceRefresh) memory?.get(track.id)?.takeIf { it !in excludedAudioUrls }?.let { url ->
+            val remembered = track.copy(audioUrl = url, previewOnly = false)
+            if (verifier.isPlayable(remembered)) {
+                streams[track.id] = CachedStream(remembered, System.currentTimeMillis() + 30 * 60_000L)
+                return remembered
+            }
+            memory.remove(track.id)
         }
         if (!forceRefresh && !track.previewOnly && track.audioUrl.isNotBlank() && track.audioUrl !in excludedAudioUrls && verifier.isPlayable(track)) {
             streams[track.id] = CachedStream(track, System.currentTimeMillis() + 5 * 60_000L)
@@ -140,6 +153,7 @@ class MusicRepositoryImpl(
             ?: return track.copy(audioUrl = "", previewOnly = false)
         // Signed media URLs are transient. Persist catalogue descriptors, not these URLs.
         streams[track.id] = CachedStream(playable, System.currentTimeMillis() + 30 * 60_000L)
+        memory?.put(track.id, playable.audioUrl)
         return playable
     }
 }

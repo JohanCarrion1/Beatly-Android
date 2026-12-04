@@ -11,11 +11,16 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.beatly.app.core.designsystem.BeatlyTheme
+import com.beatly.app.core.domain.session.SessionManager
+import org.koin.android.ext.android.inject
 
 class MainActivity : ComponentActivity() {
+    private val session: SessionManager by inject()
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        splash.setKeepOnScreenCondition { !session.isReady.value }
         enableEdgeToEdge()
         requestLegacyStoragePermission()
         setContent {

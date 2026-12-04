@@ -77,6 +77,13 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
         return true
     }
 
+    /** True when every byte of the song is already stored, so it plays with no network at all. */
+    fun isCached(trackId: String): Boolean {
+        val length = androidx.media3.datasource.cache.ContentMetadata
+            .getContentLength(cache.getContentMetadata(trackId))
+        return length > 0 && cache.isCached(trackId, 0, length)
+    }
+
     suspend fun invalidate(trackId: String) = withContext(Dispatchers.IO) { cache.removeResource(trackId) }
 
     suspend fun save(track: Track, destination: File, progress: (Float) -> Unit = {}) = withContext(Dispatchers.IO) {
