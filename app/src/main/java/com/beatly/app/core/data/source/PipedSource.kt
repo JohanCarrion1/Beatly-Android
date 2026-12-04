@@ -1,6 +1,5 @@
 package com.beatly.app.core.data.source
 
-import android.util.Log
 import com.beatly.app.core.data.remote.api.PipedApi
 import com.beatly.app.core.data.remote.dto.PipedAudioStream
 import com.beatly.app.core.data.remote.dto.PipedSearchItem
@@ -47,7 +46,6 @@ class PipedSource(
             api.streams("$instance/streams/$videoId")
         } ?: return null
         val audioUrl = response.bestAudioUrl() ?: return null
-        Log.d(TAG, "Stream de audio (Piped): $audioUrl")
         return Track(
             id = "invidious:$videoId",
             title = response.title?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE,
@@ -67,12 +65,7 @@ class PipedSource(
         if (query.isBlank()) return null
         val item = bestItem(track, searchItems(query)) ?: return null
         val videoId = item.videoId() ?: return null
-        return resolveById(videoId)?.copy(
-            title = track.title.takeIf { it.isNotBlank() } ?: item.title.orEmpty(),
-            artist = track.artist.takeIf { it.isNotBlank() } ?: item.uploaderName.orEmpty(),
-            artworkUrl = track.artworkUrl ?: item.thumbnail ?: thumbnail(videoId),
-            id = track.id,
-        )
+        return resolveById(videoId)
     }
 
     private suspend fun searchItems(query: String): List<PipedSearchItem> {
@@ -178,8 +171,8 @@ class PipedSource(
                 }
             }
         } finally {
-            channel.close()
             jobs.forEach { it.cancel() }
+            channel.cancel()
         }
         result
     }

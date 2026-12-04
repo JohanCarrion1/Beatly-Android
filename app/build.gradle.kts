@@ -17,16 +17,22 @@ val env = Properties().apply {
 fun envValue(key: String, fallback: String = ""): String =
     env.getProperty(key) ?: System.getenv(key) ?: fallback
 
+val beatlyVersion = Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
+}
+val beatlySigningPath = System.getenv("BEATLY_KEYSTORE_PATH").orEmpty()
+
 android {
     namespace = "com.beatly.app"
     compileSdk = 35
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "com.beatly.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.1.0"
+        versionCode = beatlyVersion.getProperty("versionCode").toInt()
+        versionName = beatlyVersion.getProperty("versionName")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
@@ -67,13 +73,26 @@ android {
         )
     }
 
+    if (beatlySigningPath.isNotBlank()) {
+        signingConfigs {
+            create("permanent") {
+                storeFile = file(beatlySigningPath)
+                storePassword = System.getenv("BEATLY_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("BEATLY_KEY_ALIAS")
+                keyPassword = System.getenv("BEATLY_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
+            if (beatlySigningPath.isNotBlank()) signingConfig = signingConfigs.getByName("permanent")
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (beatlySigningPath.isNotBlank()) signingConfig = signingConfigs.getByName("permanent")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -113,6 +132,9 @@ ksp {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // NewPipe Extractor master uses java.nio APIs that do not exist on Android below API 33.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")
 
@@ -156,12 +178,11 @@ dependencies {
 
     implementation(libs.androidx.palette)
 
-    // On-device YouTube extraction (search + full-length audio). Pinned to the master commit
-    // used by the official NewPipe app (v0.26.5 is ~2 years old and its YouTube extraction is
-    // broken today, which made playback fall back to 30s Deezer previews). It bundles its own
-    // deps (jsoup, nanojson, rhino, protobuf); do NOT pin org.mozilla:rhino manually (older
-    // 1.7.14 uses SourceVersion and breaks on Android). Requires desugar_jdk_libs_nio below.
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:6cb36e982311dc1c529997bc329013afe75f37d1")
+    // On-device YouTube extraction (search + full-length audio). Use the current stable release;
+    // this project needs source extraction to keep pace with frequent upstream player changes.
+    // The library bundles its own deps; do NOT pin org.mozilla:rhino manually. Requires
+    // desugar_jdk_libs_nio below for Android versions below API 33.
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:0.27.1")
 
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)

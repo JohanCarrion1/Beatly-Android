@@ -58,7 +58,18 @@ class DeezerCatalogRepositoryImpl(
 
     override suspend fun artistAlbums(artistId: String): List<Album> =
         runCatching {
-            api.artistAlbums(artistId, ALBUMS_LIMIT).data.mapNotNull { it.toAlbum() }
+            buildList {
+                var page = 0
+                var total: Int? = null
+                do {
+                    val response = runCatching { api.artistAlbums(artistId, ALBUMS_PAGE_SIZE, page * ALBUMS_PAGE_SIZE) }
+                        .getOrNull() ?: break
+                    if (total == null) total = response.total
+                    addAll(response.data.mapNotNull { it.toAlbum()?.copy(artistId = artistId) })
+                    page += 1
+                } while (response.data.isNotEmpty() && page < ALBUMS_MAX_PAGES &&
+                    (total == null || size < total!!))
+            }.distinctBy { it.id }
         }.getOrDefault(emptyList())
 
     override suspend fun artistRelated(artistId: String): List<Artist> =
@@ -73,17 +84,16 @@ class DeezerCatalogRepositoryImpl(
         val top = artistTopTracks(artistId)
         val releases = artistAlbums(artistId)
             .filter { it.artistId == artistId }
-            .take(SONGS_MAX_ALBUMS)
+
 
         val fromAlbums = coroutineScope {
             val semaphore = Semaphore(ALBUM_FETCH_CONCURRENCY)
             releases.map { album ->
                 async {
                     semaphore.withPermit {
-                        runCatching { api.albumTracks(album.id, TRACKS_LIMIT) }
-                            .getOrDefault(DeezerTrackListResponse())
-                            .data
-                            .mapNotNull { it.toTrack() }
+                        trackPages { index -> api.albumTracks(album.id, TRACKS_LIMIT, index).data }
+                            .filter { it.artist?.id?.toString() == artistId }
+                            .mapNotNull { it.toTrack()?.copy(artworkUrl = album.coverUrl, album = album.title) }
                     }
                 }
             }.awaitAll()
@@ -91,7 +101,13 @@ class DeezerCatalogRepositoryImpl(
 
         // Dedupe por TÍTULO normalizado (todas son del mismo artista): la misma canción suele
         // repetirse en varios álbumes/compilados con el artista escrito distinto.
-        return (top + fromAlbums)
+        val artistName = artist(artistId)?.name
+        val searched = if (artistName.isNullOrBlank()) emptyList() else {
+            trackPages { index -> api.search("artist:\"${artistName.replace("\"", "")}\"", TRACKS_LIMIT, index).data }
+                .filter { it.artist?.id?.toString() == artistId }
+                .mapNotNull { it.toTrack() }
+        }
+        return (top + fromAlbums + searched)
             .distinctBy { TrackMatcher.dedupeKey(it.title, "") }
             .sortedByDescending { it.popularity ?: 0L }
     }
@@ -100,9 +116,18 @@ class DeezerCatalogRepositoryImpl(
         runCatching { api.album(albumId).toAlbum() }.getOrNull()
 
     override suspend fun albumTracks(albumId: String): List<Track> =
-        runCatching {
-            api.albumTracks(albumId, TRACKS_LIMIT).data.mapNotNull { it.toTrack() }
-        }.getOrDefault(emptyList())
+        trackPages { index -> api.albumTracks(albumId, TRACKS_LIMIT, index).data }.mapNotNull { it.toTrack() }
+
+    private suspend fun trackPages(fetch: suspend (Int) -> List<DeezerTrackDto>): List<DeezerTrackDto> {
+        val result = LinkedHashMap<Long, DeezerTrackDto>()
+        for (page in 0 until 100) {
+            val rows = runCatching { fetch(page * TRACKS_LIMIT) }.getOrNull() ?: break
+            val before = result.size
+            rows.forEach { row -> row.id?.let { result[it] = row } }
+            if (rows.size < TRACKS_LIMIT || result.size == before) break
+        }
+        return result.values.toList()
+    }
 
     override suspend fun playlist(playlistId: String): CatalogPlaylist? =
         runCatching { api.playlist(playlistId).toPlaylist() }.getOrNull()
@@ -122,7 +147,7 @@ class DeezerCatalogRepositoryImpl(
         return Artist(
             id = artistId.toString(),
             name = name?.takeIf { it.isNotBlank() } ?: "Artista",
-            pictureUrl = pictureXl ?: pictureBig,
+            pictureUrl = pictureXl ?: pictureBig ?: pictureMedium ?: picture,
             fanCount = nbFan ?: 0L,
             albumCount = nbAlbum ?: 0,
         )
@@ -171,10 +196,10 @@ class DeezerCatalogRepositoryImpl(
     private companion object {
         const val PAGE_SIZE = 25
         const val TOP_TRACKS_LIMIT = 20
-        const val ALBUMS_LIMIT = 100
+        const val ALBUMS_PAGE_SIZE = 100
+        const val ALBUMS_MAX_PAGES = 10
         const val RELATED_LIMIT = 20
         const val TRACKS_LIMIT = 100
-        const val SONGS_MAX_ALBUMS = 60
         const val ALBUM_FETCH_CONCURRENCY = 6
     }
 }

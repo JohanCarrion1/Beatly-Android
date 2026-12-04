@@ -14,7 +14,6 @@ import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.stream.AudioStream
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
-import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withPermit
@@ -34,9 +33,6 @@ class NewPipeSource : SearchSource {
 
     override val source = TrackSource.INVIDIOUS
 
-    private data class CachedAudio(val url: String, val expiresAtMillis: Long)
-
-    private val streamCache = ConcurrentHashMap<String, CachedAudio>()
     private val extractorSemaphore = Semaphore(1)
 
     init {
@@ -55,11 +51,6 @@ class NewPipeSource : SearchSource {
     /** Resolves a YouTube video id to a full-length, playable [Track]. */
     suspend fun resolveById(videoId: String): Track? {
         if (videoId.isBlank()) return null
-        streamCache[videoId]?.let { cached ->
-            if (cached.expiresAtMillis > System.currentTimeMillis()) {
-                // rebuild minimal track? not ideal, but we have URL. Instead, just skip cache reuse with full metadata.
-            }
-        }
         val info = extractorSemaphore.withPermit {
             withContext(Dispatchers.IO) {
                 withTimeoutOrNull(12000L) {
@@ -71,8 +62,7 @@ class NewPipeSource : SearchSource {
         } ?: return null
 
         val audioUrl = bestAudioUrl(info.audioStreams) ?: return null
-        streamCache[videoId] = CachedAudio(audioUrl, System.currentTimeMillis() + 24L*60L*60L*1000L)
-        Log.d(TAG, "Stream de audio (NewPipe): $audioUrl")
+        Log.d(TAG, "Audio extraído para " + videoId)
         return Track(
             id = "$INVIDIOUS_PREFIX$videoId",
             title = info.name?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE,
@@ -106,26 +96,31 @@ class NewPipeSource : SearchSource {
     }
 
     /** Finds a full-length stream for [track] (used to upgrade 30s previews / metadata matches). */
-    suspend fun resolveFullAudio(track: Track): Track? {
+    suspend fun resolveFullAudio(track: Track, accept: suspend (Track) -> Boolean = { true }): Track? {
         val query = listOf(track.artist, track.title)
             .filter { it.isNotBlank() }
             .joinToString(separator = " ")
         if (query.isBlank()) return null
 
-        val item = extractorSemaphore.withPermit {
+        val items = extractorSemaphore.withPermit {
             withContext(Dispatchers.IO) {
-                runCatching { bestItem(track, searchItemsLocked(query)) }.getOrNull()
+                runCatching { searchItemsLocked(query) }.getOrDefault(emptyList())
             }
-        } ?: return null
-
-        val videoId = item.videoId() ?: return null
-        return resolveById(videoId)?.copy(
-            title = track.title.takeIf { it.isNotBlank() } ?: item.name.orEmpty(),
-            artist = track.artist.takeIf { it.isNotBlank() } ?: item.uploaderName.orEmpty(),
-            artworkUrl = track.artworkUrl ?: item.bestThumbnail(),
-            popularity = item.viewCount.takeIf { it > 0 },
-            id = track.id,
-        )
+        }.filter {
+            TrackMatcher.isMatch(track.title, it.name.orEmpty(), track.artist, it.uploaderName.orEmpty()) &&
+                TrackMatcher.durationMatches(track.durationSeconds, it.duration.toInt())
+        }.sortedByDescending {
+            TrackMatcher.score(track.title, it.name.orEmpty(), track.artist, it.uploaderName.orEmpty())
+        }.take(5)
+        for (item in items) {
+            val id = item.videoId() ?: continue
+            val candidate = resolveById(id) ?: continue
+            if (TrackMatcher.isMatch(track.title, candidate.title, track.artist, candidate.artist) &&
+                TrackMatcher.durationMatches(track.durationSeconds, candidate.durationSeconds) && accept(candidate)) {
+                return candidate
+            }
+        }
+        return null
     }
 
     private suspend fun searchItems(query: String): List<StreamInfoItem> =
@@ -183,7 +178,6 @@ class NewPipeSource : SearchSource {
      * a song's name.
      */
     private fun bestItem(track: Track, items: List<StreamInfoItem>): StreamInfoItem? {
-        // Primera pasada: filtro estricto (título + artista), como siempre.
         val strict = items
             .filter { item ->
                 TrackMatcher.isMatch(track.title, item.name.orEmpty(), track.artist, item.uploaderName.orEmpty())
@@ -192,20 +186,7 @@ class NewPipeSource : SearchSource {
                 TrackMatcher.score(track.title, item.name.orEmpty(), track.artist, item.uploaderName.orEmpty()) +
                     TrackMatcher.durationBonus(track.durationSeconds, item.duration)
             }
-        if (strict != null) return strict
-
-        // Segunda pasada (nueva): el catálogo (Deezer) sabe la duración EXACTA de la canción;
-        // un video de YouTube con el mismo título y duración casi idéntica (±15s) es casi
-        // seguro la misma grabación. Esto rescata las canciones que antes quedaban en 30s.
-        return items
-            .filter { item ->
-                TrackMatcher.titleScore(track.title, item.name.orEmpty()) >= 0.6 &&
-                    TrackMatcher.durationBonus(track.durationSeconds, item.duration) > 0.0
-            }
-            .maxByOrNull { item ->
-                TrackMatcher.titleScore(track.title, item.name.orEmpty()) +
-                    TrackMatcher.durationBonus(track.durationSeconds, item.duration)
-            }
+        return strict
     }
 
     /**

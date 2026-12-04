@@ -40,6 +40,7 @@ fun HomeTopRow(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     photoUrl: String? = null,
+    showProfile: Boolean = true,
 ) {
     Row(
         modifier = modifier
@@ -47,9 +48,11 @@ fun HomeTopRow(
             .padding(vertical = Dimens.SpaceSm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Spacer(Modifier.width(Dimens.SpaceMd))
-        UserAvatar(name = userName, photoUrl = photoUrl, onClick = onProfileClick)
-        Spacer(Modifier.width(Dimens.SpaceSm))
+        if (showProfile) {
+            Spacer(Modifier.width(Dimens.SpaceMd))
+            UserAvatar(name = userName, photoUrl = photoUrl, onClick = onProfileClick)
+            Spacer(Modifier.width(Dimens.SpaceSm))
+        }
 
         LazyRow(
             modifier = Modifier.weight(1f),

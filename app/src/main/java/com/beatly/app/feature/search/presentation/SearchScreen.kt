@@ -13,6 +13,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,15 +26,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.beatly.app.core.data.download.TrackDownloadUi
 import com.beatly.app.core.designsystem.Dimens
-import com.beatly.app.core.designsystem.OnBackground
 import com.beatly.app.core.designsystem.Primary
+import com.beatly.app.core.designsystem.SurfaceVariant
 import com.beatly.app.core.designsystem.component.AddToPlaylistSheet
-import com.beatly.app.core.designsystem.component.BeatlyTextField
 import com.beatly.app.core.designsystem.component.BeatlyTopBar
 import com.beatly.app.core.designsystem.component.EmptyState
 import com.beatly.app.core.designsystem.component.SectionHeader
@@ -56,6 +63,8 @@ fun SearchScreen(
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val likedIds by viewModel.likedIds.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
+    val recentSearches by viewModel.recentSearches.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var playlistTarget by remember { mutableStateOf<Track?>(null) }
 
@@ -76,18 +85,41 @@ fun SearchScreen(
 
     Column(modifier = modifier.fillMaxSize()) {
         BeatlyTopBar(title = "Buscar")
-        BeatlyTextField(
+        OutlinedTextField(
             value = uiState.query,
             onValueChange = viewModel::onQueryChange,
-            label = "Canciones, artistas, álbumes...",
-            leadingIcon = Icons.Outlined.Search,
+            placeholder = { Text("Escribe lo que quieres buscar") },
+            leadingIcon = { androidx.compose.material3.Icon(Icons.Outlined.Search, null) },
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
+            singleLine = true,
+            shape = RoundedCornerShape(32.dp),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { viewModel.submitQuery() }),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = SurfaceVariant,
+                unfocusedContainerColor = SurfaceVariant,
+                focusedBorderColor = SurfaceVariant,
+                unfocusedBorderColor = SurfaceVariant,
+                cursorColor = Primary,
+                focusedLeadingIconColor = Primary,
+                unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
         )
 
         when {
-            uiState.showsHint -> SearchExplore(onCategoryClick = viewModel::onQueryChange)
+            uiState.showsHint -> SearchExplore(
+                recentTracks = recentTracks,
+                recentSearches = recentSearches,
+                onRecentTrackClick = viewModel::play,
+                onRecentQueryClick = viewModel::chooseRecentQuery,
+                onCategoryClick = viewModel::onQueryChange,
+            )
 
             uiState.isLoading && uiState.tracks.isEmpty() && !uiState.hasCatalogResults -> Box(
                 modifier = Modifier.fillMaxSize(),

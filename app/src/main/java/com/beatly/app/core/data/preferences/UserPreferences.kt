@@ -41,6 +41,10 @@ class UserPreferences(
         prefs[KEY_RECENT].toRecentTracks()
     }
 
+    val recentSearches: Flow<List<String>> = dataStore.data.map { prefs ->
+        prefs[KEY_SEARCH_HISTORY].toSearchHistory()
+    }
+
     /** Music sources the user has enabled. Defaults to all sources. */
     val enabledSources: Flow<Set<TrackSource>> = dataStore.data.map { prefs ->
         prefs[KEY_ENABLED_SOURCES].toSourceSet()
@@ -128,9 +132,24 @@ class UserPreferences(
         }
     }
 
+    suspend fun addSearchQuery(query: String) {
+        val value = query.trim().takeIf { it.isNotBlank() } ?: return
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_SEARCH_HISTORY].toSearchHistory()
+            val updated = (listOf(value) + current.filterNot { it.equals(value, ignoreCase = true) })
+                .take(MAX_SEARCH_HISTORY)
+            prefs[KEY_SEARCH_HISTORY] = json.encodeToString(updated)
+        }
+    }
+
     private fun String?.toRecentTracks(): List<RecentTrack> =
         this?.let {
             runCatching { json.decodeFromString<List<RecentTrack>>(it) }.getOrDefault(emptyList())
+        } ?: emptyList()
+
+    private fun String?.toSearchHistory(): List<String> =
+        this?.let {
+            runCatching { json.decodeFromString<List<String>>(it) }.getOrDefault(emptyList())
         } ?: emptyList()
 
     private fun String?.toSourceSet(): Set<TrackSource> {
@@ -166,6 +185,7 @@ class UserPreferences(
         val KEY_REPEAT = intPreferencesKey("player_repeat")
         val KEY_LAST_QUEUE = stringPreferencesKey("player_last_queue")
         val KEY_RECENT = stringPreferencesKey("player_recent")
+        val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history")
         val KEY_ENABLED_SOURCES = stringPreferencesKey("sources_enabled")
         val KEY_AUDIUS_OK = booleanPreferencesKey("audio_source_audius_ok")
         val KEY_PIPED_OK = booleanPreferencesKey("audio_source_piped_ok")
@@ -173,6 +193,7 @@ class UserPreferences(
         val KEY_INVIDIOUS_INSTANCES = stringPreferencesKey("source_invidious_instances")
         val KEY_JAMENDO_CLIENT_ID = stringPreferencesKey("source_jamendo_client_id")
         const val MAX_RECENT = 12
+        const val MAX_SEARCH_HISTORY = 12
         const val PROVIDER_PASSWORD = "password"
         const val PROVIDER_GOOGLE = "google"
     }

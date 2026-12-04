@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.beatly.app.core.data.download.DownloadManager
 import com.beatly.app.core.data.download.TrackDownloadUi
+import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.domain.model.Album
 import com.beatly.app.core.domain.model.Artist
 import com.beatly.app.core.domain.model.CatalogPlaylist
@@ -24,10 +25,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import java.text.Normalizer
+import java.util.Locale
 
 class SearchViewModel(
     private val musicRepository: MusicRepository,
@@ -36,6 +40,7 @@ class SearchViewModel(
     private val downloadManager: DownloadManager,
     private val likeRepository: LikeRepository,
     private val playlistRepository: PlaylistRepository,
+    private val userPreferences: UserPreferences,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SearchUiState())
@@ -47,6 +52,13 @@ class SearchViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
 
     val playlists: StateFlow<List<Playlist>> = playlistRepository.observePlaylists()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val recentTracks = userPreferences.recentTracks
+        .map { recents -> recents.map { it.toTrack() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val recentSearches = userPreferences.recentSearches
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     private var searchJob: Job? = null
@@ -84,6 +96,17 @@ class SearchViewModel(
         val query = _uiState.value.query
         if (query.isBlank()) return
         viewModelScope.launch { runSearch(query, page = 1, reset = true) }
+    }
+
+    fun submitQuery() {
+        val query = _uiState.value.query.trim()
+        if (query.isBlank()) return
+        viewModelScope.launch { userPreferences.addSearchQuery(query) }
+    }
+
+    fun chooseRecentQuery(query: String) {
+        onQueryChange(query)
+        submitQuery()
     }
 
     fun loadMore() {
@@ -138,7 +161,11 @@ class SearchViewModel(
 
         runCatching {
             supervisorScope {
-                val tracksDeferred = async { musicRepository.search(query, page) }
+                val tracksDeferred = async {
+                    runCatching { musicRepository.search(query, page) }
+                        .onFailure { android.util.Log.e("BeatlySearch", "Track search failed", it) }
+                        .getOrDefault(emptyList())
+                }
                 val catalogDeferred = if (reset) {
                     async {
                         CatalogBundle(
@@ -172,7 +199,8 @@ class SearchViewModel(
                         isLoading = false,
                         isLoadingMore = false,
                         tracks = merged,
-                        heroArtist = if (reset) catalog?.artists?.firstOrNull() else state.heroArtist,
+                        heroSongs = if (reset) emptyList() else state.heroSongs,
+                        heroArtist = if (reset) catalog?.artists.orEmpty().bestArtistFor(query) else state.heroArtist,
                         artists = catalog?.artists ?: state.artists,
                         albums = catalog?.albums ?: state.albums,
                         playlists = catalog?.playlists ?: state.playlists,
@@ -184,7 +212,7 @@ class SearchViewModel(
 
                 // Como YouTube Music: si la búsqueda corresponde a un artista, se traen TODAS
                 // sus canciones (discografía completa) y se colocan juntas al inicio de la lista.
-                val hero = catalog?.artists?.firstOrNull()
+                val hero = catalog?.artists.orEmpty().bestArtistFor(query)
                 if (reset && hero != null) {
                     viewModelScope.launch {
                         val songs = runCatching { catalogRepository.artistSongs(hero.id) }
@@ -208,9 +236,10 @@ class SearchViewModel(
                     it.copy(
                         isLoading = false,
                         isLoadingMore = false,
-                        error = error.message ?: "No se pudo buscar. Revisa tu conexión.",
+                        error = "No se pudo completar la búsqueda. Inténtalo de nuevo.",
                     )
                 }
+                android.util.Log.e("BeatlySearch", "Search failed for query='$query'", error)
             }
     }
 
@@ -234,6 +263,24 @@ class SearchViewModel(
      * variants of the same track no longer appear separated in the results.
      */
     private fun Track.songKey(): String = TrackMatcher.dedupeKey(title, artist)
+
+    /** Only promote a catalog artist when the typed query names that artist. */
+    private fun List<Artist>.bestArtistFor(query: String): Artist? {
+        val normalizedQuery = query.searchKey()
+        return asSequence()
+            .filter { candidate ->
+                val name = candidate.name.searchKey()
+                name.isNotBlank() && (normalizedQuery.contains(name) || name.contains(normalizedQuery))
+            }
+            .sortedWith(compareByDescending<Artist> { it.name.searchKey() == normalizedQuery }.thenByDescending { it.fanCount })
+            .firstOrNull()
+    }
+
+    private fun String.searchKey(): String = Normalizer.normalize(this, Normalizer.Form.NFD)
+        .replace(Regex("\\p{Mn}+"), "")
+        .lowercase(Locale.ROOT)
+        .replace(Regex("[^a-z0-9 ]"), " ")
+        .trim()
 
     private data class CatalogBundle(
         val artists: List<Artist>,

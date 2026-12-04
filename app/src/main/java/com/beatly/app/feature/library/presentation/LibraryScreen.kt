@@ -53,10 +53,11 @@ private enum class LibraryTab(val title: String) {
 @Composable
 fun LibraryScreen(
     onPlaylistClick: (Long) -> Unit,
+    initialTab: Int = 0,
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = koinViewModel(),
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     val tabs = LibraryTab.entries
     val likes by viewModel.likes.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()

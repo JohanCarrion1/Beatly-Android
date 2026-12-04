@@ -35,8 +35,8 @@ import java.util.concurrent.ConcurrentHashMap
 class DownloadManager(
     private val context: Context,
     private val client: OkHttpClient,
+    private val audioCache: com.beatly.app.core.player.AudioCache,
     private val downloadRepository: DownloadRepository,
-    private val musicRepository: MusicRepository,
     private val scope: CoroutineScope,
 ) {
     private val active = MutableStateFlow<Map<String, DownloadProgress>>(emptyMap())
@@ -62,16 +62,12 @@ class DownloadManager(
 
         jobs[track.id] = scope.launch {
             try {
-                val playable = resolvePlayable(track)
-                if (playable.previewOnly) {
-                    error("No se encontró la canción completa (solo hay vista previa de 30 s)")
-                }
-                val url = playable.audioUrl.takeIf { it.isNotBlank() }
-                    ?: error("No se encontró audio para descargar")
-
-                when (type) {
-                    DownloadType.INTERNAL -> downloadInternal(playable, url)
-                    DownloadType.LOCAL -> downloadLocal(playable, url)
+                withContext(Dispatchers.IO) {
+                    // Read through the same persistent cache as playback. Resolution occurs only on a miss.
+                    when (type) {
+                        DownloadType.INTERNAL -> downloadInternal(track, track.audioUrl)
+                        DownloadType.LOCAL -> downloadLocal(track, track.audioUrl)
+                    }
                 }
                 active.update { it - track.id }
             } catch (cancelled: CancellationException) {
@@ -119,24 +115,29 @@ class DownloadManager(
         }
     }
 
-    private suspend fun resolvePlayable(track: Track): Track {
-        if (track.audioUrl.isNotBlank() && !track.previewOnly) return track
-        return runCatching { musicRepository.resolvePlayable(track) }.getOrDefault(track)
-    }
-
     /** Downloads into the app-private folder, playable offline only from inside Beatly. */
     private suspend fun downloadInternal(track: Track, url: String) {
         val destination = internalFile(track, url)
-        writeToFile(url, destination) { fraction ->
+        saveAudio(track, destination) { fraction ->
             active.update {
                 it + (track.id to DownloadProgress(track.id, DownloadState.DOWNLOADING, fraction))
             }
         }
+        val header = destination.inputStream().use { input -> ByteArray(32).let { bytes ->
+            val count = input.read(bytes)
+            bytes.copyOf(count.coerceAtLeast(0))
+        } }
+        val (ext, _) = audioFormat(header, url)
+        val formatted = File(destination.parentFile, "${destination.nameWithoutExtension}.$ext")
+        if (formatted != destination) {
+            destination.copyTo(formatted, overwrite = true)
+            destination.delete()
+        }
         downloadRepository.saveDownload(
-            track = track,
+            track = track.copy(previewOnly = false),
             type = DownloadType.INTERNAL,
-            filePath = destination.absolutePath,
-            localUri = Uri.fromFile(destination).toString(),
+            filePath = formatted.absolutePath,
+            localUri = Uri.fromFile(formatted).toString(),
         )
         Log.d(TAG, "Descarga interna lista: ${destination.absolutePath}")
     }
@@ -152,7 +153,7 @@ class DownloadManager(
     private suspend fun downloadLocal(track: Track, url: String) {
         val temp = File(context.cacheDir, "beatly_dl_${track.id.hashCode().toUInt().toString(16)}.part")
         try {
-            writeToFile(url, temp) { fraction ->
+            saveAudio(track, temp) { fraction ->
                 active.update {
                     it + (track.id to DownloadProgress(track.id, DownloadState.DOWNLOADING, fraction))
                 }
@@ -207,7 +208,9 @@ class DownloadManager(
         AudioTagger.isM4a(audio) -> "m4a" to "audio/mp4"
         url.contains("webm", ignoreCase = true) || url.contains("opus", ignoreCase = true) ->
             "webm" to "audio/webm"
-        else -> "mp3" to "audio/mpeg"
+        audio.take(4) == listOf(0x1a.toByte(), 0x45.toByte(), 0xdf.toByte(), 0xa3.toByte()) ->
+            "webm" to "audio/webm"
+        else -> "m4a" to "audio/mp4"
     }
 
     private fun displayFileName(track: Track, extension: String): String {
@@ -297,45 +300,14 @@ class DownloadManager(
         return result
     }
 
-    private suspend fun writeToFile(
-        url: String,
-        destination: File,
-        onProgress: (Float) -> Unit,
-    ): Long = withContext(Dispatchers.IO) {
-        destination.parentFile?.mkdirs()
-        val request = Request.Builder()
-            .url(url)
-            .header("User-Agent", NetworkConstants.USER_AGENT)
-            .build()
-
-        client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) error("HTTP ${response.code}")
-            val body = response.body ?: error("Respuesta vacía")
-
-            val total = body.contentLength()
-            val tempFile = File(destination.parentFile, "${destination.name}.part")
-            var written = 0L
-
-            body.byteStream().use { input ->
-                tempFile.outputStream().use { output ->
-                    val buffer = ByteArray(BUFFER_SIZE)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        written += read
-                        if (total > 0) onProgress((written.toFloat() / total).coerceIn(0f, 1f))
-                    }
-                    output.flush()
-                }
-            }
-
-            if (destination.exists()) destination.delete()
-            if (!tempFile.renameTo(destination)) {
-                tempFile.copyTo(destination, overwrite = true)
-                tempFile.delete()
-            }
-            written
+    private suspend fun saveAudio(track: Track, file: File, progress: (Float) -> Unit) {
+        try {
+            audioCache.save(track, file, progress)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: java.io.IOException) {
+            if (!audioCache.refresh(track)) throw error
+            audioCache.save(track, file, progress)
         }
     }
 

@@ -16,7 +16,7 @@ fun Track.toMediaItem(): MediaItem {
 
     return MediaItem.Builder()
         .setMediaId(id)
-        .setUri(localUri?.takeIf { it.isNotBlank() } ?: audioUrl)
+        .setUri(localUri?.takeIf { it.isNotBlank() } ?: PlaybackRequest.encode(this))
         .setMediaMetadata(metadata)
         .build()
 }

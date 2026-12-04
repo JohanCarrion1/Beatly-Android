@@ -1,5 +1,8 @@
 # Beatly
 
+Versión siguiente: **1.1.1**. La secuencia de versiones, configuración de firma
+permanente y validación de reproducción están documentadas en [UPDATES.md](UPDATES.md).
+
 Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir música, con reproductor completo, cola, playlists, "Me gusta", biblioteca y descargas para reproducción offline.
 
 ## Funcionalidades

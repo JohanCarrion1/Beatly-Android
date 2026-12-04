@@ -16,7 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Backed by a list of public Invidious instances (a YouTube front-end).
  *
  * Search is deliberately *lazy*: it only returns video metadata (id/title/author/thumbnail). The
- * actual stream is resolved per-video from `/api/v1/streams/{id}` the moment the user presses play
+ * actual stream is resolved per-video from `/api/v1/videos/{id}` when Media3 loads the song
  * (see [resolveById]). Resolving every stream during search was far too slow — a single slow
  * instance would blow the search budget and the whole source returned nothing.
  *
@@ -42,7 +42,7 @@ class InvidiousSource(
     /** Resolves a specific YouTube video id to a full-length audio [Track]. */
     suspend fun resolveById(videoId: String): Track? {
         if (videoId.isBlank()) return null
-        val video = withInstance { instance -> api.streams("$instance/api/v1/streams/$videoId") } ?: return null
+        val video = withInstance { instance -> api.streams("$instance/api/v1/videos/$videoId") } ?: return null
         val audioUrl = video.bestAudioUrl() ?: return null
         return Track(
             id = "invidious:$videoId",
@@ -63,12 +63,7 @@ class InvidiousSource(
         if (query.isBlank()) return null
         val item = bestItem(track, searchItems(query, page = 1)) ?: return null
         val videoId = item.videoId ?: return null
-        return resolveById(videoId)?.copy(
-            title = track.title.takeIf { it.isNotBlank() } ?: item.title.orEmpty(),
-            artist = track.artist.takeIf { it.isNotBlank() } ?: item.author.orEmpty(),
-            artworkUrl = track.artworkUrl ?: thumbnail(videoId),
-            id = track.id,
-        )
+        return resolveById(videoId)
     }
 
     private suspend fun searchItems(query: String, page: Int): List<InvidiousSearchItem> {
@@ -154,8 +149,8 @@ class InvidiousSource(
                 }
             }
         } finally {
-            channel.close()
             jobs.forEach { it.cancel() }
+            channel.cancel()
         }
         result
     }

@@ -1,0 +1,28 @@
+"""Verify a debug-signed APK's package and version before publishing the artifact."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from version import read_version
+
+
+def verify(apk):
+    tools = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"]) / "build-tools" / "35.0.0"
+    certs = subprocess.check_output([str(tools / "apksigner"), "verify", "--print-certs", str(apk)], text=True)
+    digest = re.search(r"certificate SHA-256 digest: ([0-9a-f]+)", certs)
+    if not digest:
+        raise ValueError("APK has no verifiable signing certificate.")
+    badging = subprocess.check_output([str(tools / "aapt"), "dump", "badging", str(apk)], text=True)
+    package = re.search(r"package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'", badging)
+    name, code = read_version()
+    if not package or package.groups() != ("com.beatly.app", str(code), name):
+        raise ValueError("APK package/version does not match version.properties.")
+    print("Verified debug-signed Beatly " + name + ", versionCode " + str(code) + ", certificate " + digest.group(1))
+
+
+if __name__ == "__main__":
+    verify(Path(sys.argv[1]))

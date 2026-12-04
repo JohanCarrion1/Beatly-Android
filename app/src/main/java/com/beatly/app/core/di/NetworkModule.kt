@@ -3,6 +3,7 @@ import org.koin.android.ext.koin.androidContext
 
 import com.beatly.app.BuildConfig
 import com.beatly.app.core.common.NetworkConstants
+import com.beatly.app.core.data.connectivity.AudioStreamVerifier
 import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.data.remote.api.ArchiveApi
 import com.beatly.app.core.data.remote.api.AudiusApi
@@ -158,6 +159,7 @@ val networkModule = module {
     single { NewPipeSource() }
 
     single { JioSaavnSource(get()) }
+    single { AudioStreamVerifier(get()) }
 
     single {
         com.beatly.app.core.data.connectivity.AudioConnectivityChecker(
@@ -181,6 +183,8 @@ val networkModule = module {
             get(named("deezerSource")),
         )
         MusicRepositoryImpl(
+            verifier = get<AudioStreamVerifier>(),
+            downloads = get(),
             sources = sources,
             newPipe = get<NewPipeSource>(),
             jiosaavn = get<JioSaavnSource>(),
