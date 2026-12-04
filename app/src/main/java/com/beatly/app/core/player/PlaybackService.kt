@@ -130,12 +130,22 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (!error.isRecoverableAudioError()) return
                 val item = player.currentMediaItem ?: return
-                val track = item.localConfiguration?.uri?.toString()?.let(PlaybackRequest::decode) ?: return
+                val known = registry[item.mediaId]
+                    ?: item.localConfiguration?.uri?.toString()?.let(PlaybackRequest::decode)
+                val title = known?.title ?: item.mediaMetadata.title?.toString().orEmpty()
+                val exhausted = generateSequence<Throwable>(error) { it.cause }.any { it is NoAudioException }
+                // Resolution already tried every source (or the error is not about the stream):
+                // moving on beats freezing the queue. Offline, keep the song so it can be retried.
+                if (exhausted || !error.isRecoverableAudioError() || known == null) {
+                    android.util.Log.w("BeatlyPlayer", "No se pudo reproducir \"$title\": ${error.errorCodeName}")
+                    if (isOnline() || !exhausted) skipUnavailable(player, title)
+                    return
+                }
+                val track = known
                 val attempt = retryCounts.merge(track.id, 1, Int::plus) ?: return
                 if (attempt > MAX_ALTERNATE_STREAMS) {
-                    skipUnavailable(player, track)
+                    skipUnavailable(player, track.title)
                     return
                 }
                 val failedUrl = resolvedUrls.remove(track.id)
@@ -162,7 +172,7 @@ class PlaybackService : MediaSessionService() {
                         return@launch
                     }
                     if (playable.audioUrl.isBlank() && playable.localUri.isNullOrBlank()) {
-                        skipUnavailable(player, track)
+                        skipUnavailable(player, track.title)
                         return@launch
                     }
                     // Keep what is already cached only when the very same link is being resumed.
@@ -245,12 +255,18 @@ class PlaybackService : MediaSessionService() {
     }
 
     /** A song without audio must not freeze the queue: say so and move on (a few times at most). */
-    private fun skipUnavailable(player: Player, track: com.beatly.app.core.domain.model.Track) {
+    private fun isOnline(): Boolean {
+        val manager = getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
+        return capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }
+
+    private fun skipUnavailable(player: Player, title: String) {
         if (!player.hasNextMediaItem() || skippedInARow >= MAX_SKIPS_IN_A_ROW) return
         skippedInARow++
         android.widget.Toast.makeText(
             this,
-            "\"${track.title}\" no está disponible. Pasando a la siguiente.",
+            "\"$title\" no está disponible. Pasando a la siguiente.",
             android.widget.Toast.LENGTH_SHORT,
         ).show()
         radio?.ignoreNextSkip = true
@@ -310,7 +326,7 @@ class PlaybackService : MediaSessionService() {
 
     private companion object {
         const val MAX_ALTERNATE_STREAMS = 3
-        const val MAX_SKIPS_IN_A_ROW = 3
+        const val MAX_SKIPS_IN_A_ROW = 12
         const val CACHE_STOP_TIMEOUT_MS = 3_000L
         const val RECONNECT_DELAY_MS = 1_500L
     }

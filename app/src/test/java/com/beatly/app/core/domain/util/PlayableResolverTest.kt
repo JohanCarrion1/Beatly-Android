@@ -131,4 +131,18 @@ class PlayableResolverTest {
         ))
         assertNotNull(result)
     }
+
+    @Test fun lastResortAcceptsTheSameSongWithAnotherLengthButNeverAClip() = runTest {
+        val resolver = PlayableResolver({ true })
+        val longer = candidate(url = "https://longer").copy(durationSeconds = 400)
+        val clip = candidate(url = "https://clip").copy(durationSeconds = 40)
+        assertNull(resolver.resolve(wanted, emptyList(), emptyList(), lastResort = listOf({ clip })))
+        assertEquals("https://longer", resolver.resolve(
+            wanted, emptyList(), emptyList(), lastResort = listOf({ longer }),
+        )?.audioUrl)
+        // Another artist is still rejected, however the length fits.
+        assertNull(resolver.resolve(
+            wanted, emptyList(), emptyList(), lastResort = listOf({ longer.copy(artist = "Lionel Richie") }),
+        ))
+    }
 }

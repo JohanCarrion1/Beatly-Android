@@ -104,12 +104,14 @@ class NewPipeSource : SearchSource {
     suspend fun resolveFullAudio(
         track: Track,
         relaxed: Boolean = false,
+        loose: Boolean = false,
         accept: suspend (Track) -> Boolean = { true },
     ): Track? {
         fun fitsLength(seconds: Int?, uploader: String): Boolean =
             TrackMatcher.acceptsDuration(track.durationSeconds, seconds, track.artist, uploader) ||
                 (relaxed && TrackMatcher.isOfficialUpload(track.artist, uploader) &&
-                    TrackMatcher.acceptsBackupDuration(track.durationSeconds, seconds))
+                    TrackMatcher.acceptsBackupDuration(track.durationSeconds, seconds)) ||
+                (loose && TrackMatcher.acceptsLooseDuration(track.durationSeconds, seconds))
 
         val query = listOf(track.artist, TrackMatcher.canonicalTitle(track.title))
             .filter { it.isNotBlank() }

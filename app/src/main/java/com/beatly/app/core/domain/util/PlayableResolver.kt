@@ -17,12 +17,14 @@ class PlayableResolver(
         search: List<suspend () -> Track?>,
         excludedAudioUrls: Set<String> = emptySet(),
         backup: List<suspend () -> Track?> = emptyList(),
+        lastResort: List<suspend () -> Track?> = emptyList(),
     ): Track? = race(wanted, direct, Identity.SAME_ID, excludedAudioUrls)
         ?: race(wanted, search, Identity.SAME_RECORDING, excludedAudioUrls)
         ?: race(wanted, backup, Identity.SAME_SONG, excludedAudioUrls)
+        ?: race(wanted, lastResort, Identity.LOOSE, excludedAudioUrls)
 
     /** How much a candidate must prove. Title, artist and version are required for any search. */
-    private enum class Identity { SAME_ID, SAME_RECORDING, SAME_SONG }
+    private enum class Identity { SAME_ID, SAME_RECORDING, SAME_SONG, LOOSE }
 
     private suspend fun race(
         wanted: Track,
@@ -47,6 +49,11 @@ class PlayableResolver(
                                         identity == Identity.SAME_SONG &&
                                             TrackMatcher.isOfficialUpload(wanted.artist, candidate.artist) &&
                                             TrackMatcher.acceptsBackupDuration(
+                                                wanted.durationSeconds, candidate.durationSeconds,
+                                            )
+                                        ) || (
+                                        identity == Identity.LOOSE &&
+                                            TrackMatcher.acceptsLooseDuration(
                                                 wanted.durationSeconds, candidate.durationSeconds,
                                             )
                                         )

@@ -91,6 +91,17 @@ object TrackMatcher {
         return kotlin.math.abs(wanted - candidate) <= minOf(BACKUP_TOLERANCE_SECONDS, wanted * 2 / 5)
     }
 
+    /**
+     * Final fallback for a song nobody uploaded with its exact length: same title, artist and
+     * version, and a duration that still looks like the full song (never a preview or a clip).
+     */
+    fun acceptsLooseDuration(wantedSeconds: Int?, candidateSeconds: Int?): Boolean {
+        if (durationMatches(wantedSeconds, candidateSeconds)) return true
+        val wanted = wantedSeconds ?: return true
+        val candidate = candidateSeconds ?: return true
+        return candidate >= MIN_FULL_SONG_SECONDS && candidate * 10 >= wanted * 6 && candidate * 10 <= wanted * 18
+    }
+
     fun titleScore(a: String, b: String): Double {
         val wanted = tokens(a)
         val candidate = tokens(b)

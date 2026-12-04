@@ -128,8 +128,14 @@ class MusicRepositoryImpl(
             jiosaavn?.let { source -> add { source.resolveFullAudio(track) } }
             piped?.let { source -> add { source.resolveFullAudio(track) } }
         }
-        val playable = withTimeoutOrNull(55_000L) {
-            resolver.resolve(track, direct, search, excludedAudioUrls, backup)
+        // Same title, artist and version, but an upload whose length differs more than usual.
+        val lastResort = buildList<suspend () -> Track?> {
+            newPipe?.let { source -> add { source.resolveFullAudio(track, relaxed = true, loose = true) { candidate ->
+                candidate.audioUrl !in excludedAudioUrls && verifier.isPlayable(candidate)
+            } } }
+        }
+        val playable = withTimeoutOrNull(80_000L) {
+            resolver.resolve(track, direct, search, excludedAudioUrls, backup, lastResort)
         }
             ?: return track.copy(audioUrl = "", previewOnly = false)
         // Signed media URLs are transient. Persist catalogue descriptors, not these URLs.

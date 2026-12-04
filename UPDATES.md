@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.12** (código Android **13**), preparada sobre la rama
+La versión actual es **1.1.13** (código Android **14**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,14 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.13
+
+- Reproducción: si una canción no se puede reproducir (por ejemplo en Me gusta), la app pasa a la
+  siguiente en vez de apagarse. Antes se detenía tras 3 saltos o con ciertos errores.
+- Búsqueda de respaldo: encuentra más canciones cuando la duración exacta no coincide, sin aceptar
+  clips cortos ni a otro artista.
+- Sin internet no se saltan canciones: se queda en la actual para reintentar.
 
 ## 1.1.12
 
