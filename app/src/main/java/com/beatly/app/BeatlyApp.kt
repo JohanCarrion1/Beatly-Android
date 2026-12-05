@@ -40,6 +40,8 @@ class BeatlyApp : Application(), ImageLoaderFactory {
             val scope = koin.get<CoroutineScope>(named(APP_SCOPE))
             val checker = koin.get<AudioConnectivityChecker>()
             scope.launch { checker.check() }
+            // Sincroniza los me gusta y las listas con la cuenta (solo si iniciaste con Google).
+            koin.get<com.beatly.app.core.data.sync.LibrarySync>().start()
         }
     }
 

@@ -72,6 +72,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
     val profileEmail by profileViewModel.email.collectAsStateWithLifecycle()
     val profileDisplayName by profileViewModel.displayName.collectAsStateWithLifecycle()
     val profilePhotoUrl by profileViewModel.photoUrl.collectAsStateWithLifecycle()
+    val profileSyncText by profileViewModel.syncText.collectAsStateWithLifecycle()
     val userName = remember(profileDisplayName, profileEmail) {
         profileDisplayName?.takeIf { it.isNotBlank() } ?: displayNameFromEmail(profileEmail)
     }
@@ -119,6 +120,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
             ProfileDrawer(
                 userName = userName,
                 photoUrl = profilePhotoUrl,
+                subtitle = profileSyncText,
                 onClose = { scope.launch { drawerState.close() } },
                 onOpenSettings = {
                     scope.launch { drawerState.close() }

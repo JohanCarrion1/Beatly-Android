@@ -42,6 +42,15 @@ val localModule = module {
             sessionManager = get(),
             verifiers = com.beatly.app.core.data.auth.PrefsVerifierStore(androidContext()),
             scope = get(named(APP_SCOPE)),
+            tokens = com.beatly.app.core.data.sync.PrefsTokenStore(androidContext()),
+        )
+    }
+    single {
+        com.beatly.app.core.data.sync.SupabaseLibraryClient(
+            client = get(),
+            baseUrl = com.beatly.app.BuildConfig.SUPABASE_URL,
+            apiKey = com.beatly.app.BuildConfig.SUPABASE_KEY,
+            auth = get(),
         )
     }
 
@@ -56,6 +65,18 @@ val localModule = module {
     single { get<BeatlyDatabase>().likedTrackDao() }
     single { get<BeatlyDatabase>().playlistDao() }
     single { get<BeatlyDatabase>().downloadDao() }
+
+    single {
+        com.beatly.app.core.data.sync.LibrarySync(
+            auth = get(),
+            remote = get(),
+            tracks = get(),
+            likes = get(),
+            playlists = get(),
+            baseStore = com.beatly.app.core.data.sync.PrefsSyncBaseStore(androidContext()),
+            scope = get(named(APP_SCOPE)),
+        )
+    }
 
     single<LikeRepository> { LikeRepositoryImpl(get(), get()) }
     single<PlaylistRepository> { PlaylistRepositoryImpl(get(), get()) }

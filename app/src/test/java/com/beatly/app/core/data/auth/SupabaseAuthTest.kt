@@ -21,9 +21,9 @@ class SupabaseAuthTest {
         override fun save(value: String?) { this.value = value }
     }
 
-    private class Session : SessionManager {
+    private class Session(loggedIn: Boolean = false) : SessionManager {
         var google: Triple<String, String, String?>? = null
-        override val isLoggedIn: StateFlow<Boolean> = MutableStateFlow(false)
+        override val isLoggedIn: StateFlow<Boolean> = MutableStateFlow(loggedIn)
         override val isReady: StateFlow<Boolean> = MutableStateFlow(true)
         override val email: StateFlow<String?> = MutableStateFlow(null)
         override val displayName: StateFlow<String?> = MutableStateFlow(null)
@@ -102,5 +102,35 @@ class SupabaseAuthTest {
         assertEquals("ana", account.displayName)
         assertNull(account.photoUrl)
         assertNull(SupabaseAuth.parseAccount("""{"user":{}}"""))
+    }
+
+    @Test fun tokensAreParsedAndRefreshedWhenAboutToExpire() = runBlocking {
+        val body = """{"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"id":"u-1","email":"ana@gmail.com"}}"""
+        val parsed = SupabaseAuth.parseTokens(body, 1_000)!!
+        assertEquals(SessionTokens("a1", "r1", 1_000 + 3_600_000, "u-1"), parsed)
+        assertNull(SupabaseAuth.parseTokens("""{"access_token":"a1"}""", 0))
+
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setBody("""{"access_token":"a2","refresh_token":"r2","expires_in":3600,"user":{"id":"u-1"}}"""),
+            )
+            var now = 1_000L
+            val tokens = MemoryTokenStore().apply {
+                save("""{"accessToken":"a1","refreshToken":"r1","expiresAtMs":3601000,"userId":"u-1"}""")
+            }
+            val a = SupabaseAuth(
+                OkHttpClient(), server.url("/").toString(), "clave", Session(loggedIn = true), Store(),
+                CoroutineScope(Dispatchers.Unconfined), tokens, { now },
+            )
+            assertEquals("u-1", a.userId)
+            assertEquals("a1", a.accessToken())          // todavía vale: no se pide nada
+            assertEquals(0, server.requestCount)
+            now = 3_600_000                               // a punto de caducar
+            assertEquals("a2", a.accessToken())
+            val request = server.takeRequest()
+            assertEquals("/auth/v1/token?grant_type=refresh_token", request.path)
+            assertTrue("\"refresh_token\":\"r1\"" in request.body.readUtf8())
+            assertEquals("a2", a.accessToken())          // ya renovado
+        }
     }
 }

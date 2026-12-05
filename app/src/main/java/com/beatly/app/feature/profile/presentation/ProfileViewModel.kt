@@ -2,15 +2,34 @@ package com.beatly.app.feature.profile.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.beatly.app.core.data.auth.SupabaseAuth
+import com.beatly.app.core.data.sync.LibrarySync
+import com.beatly.app.core.data.sync.SyncStatus
 import com.beatly.app.core.domain.repository.PlaylistRepository
 import com.beatly.app.core.domain.session.SessionManager
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class ProfileViewModel(
     private val sessionManager: SessionManager,
     private val playlistRepository: PlaylistRepository,
+    auth: SupabaseAuth,
+    sync: LibrarySync,
 ) : ViewModel() {
+
+    /** Línea de estado de la copia en la nube que se ve bajo tu nombre en el menú. */
+    val syncText: StateFlow<String> = combine(auth.hasSession, sync.status) { has, status ->
+        when {
+            !has -> "Cierra sesión y entra con Google para guardar tu música"
+            status is SyncStatus.Working -> "Sincronizando tu música…"
+            status is SyncStatus.Done -> "Música guardada en la nube"
+            status is SyncStatus.Failed -> status.message
+            else -> "Ver perfil"
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "Ver perfil")
 
     val email: StateFlow<String?> = sessionManager.email
 

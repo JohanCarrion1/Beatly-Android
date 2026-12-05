@@ -17,6 +17,9 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE id = :id")
     suspend fun getById(id: String): TrackEntity?
 
+    @Query("SELECT * FROM tracks WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<String>): List<TrackEntity>
+
     @Query("DELETE FROM tracks WHERE id = :id")
     suspend fun deleteById(id: String)
 }

@@ -69,6 +69,7 @@ fun ProfileDrawer(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     photoUrl: String? = null,
+    subtitle: String = "Ver perfil",
 ) {
     ModalDrawerSheet(
         modifier = modifier.fillMaxWidth(0.85f),
@@ -81,7 +82,7 @@ fun ProfileDrawer(
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = Dimens.SpaceMd),
         ) {
-            DrawerHeader(userName = userName, photoUrl = photoUrl)
+            DrawerHeader(userName = userName, photoUrl = photoUrl, subtitle = subtitle)
             Spacer(Modifier.size(Dimens.SpaceSm))
 
             DrawerOption(
@@ -121,7 +122,7 @@ fun ProfileDrawer(
 }
 
 @Composable
-private fun DrawerHeader(userName: String, photoUrl: String?) {
+private fun DrawerHeader(userName: String, photoUrl: String?, subtitle: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -139,9 +140,10 @@ private fun DrawerHeader(userName: String, photoUrl: String?) {
                 maxLines = 1,
             )
             Text(
-                text = "Ver perfil",
+                text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 color = OnSurfaceVariant,
+                maxLines = 2,
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

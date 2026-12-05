@@ -20,6 +20,25 @@ interface PlaylistDao {
     suspend fun deletePlaylist(playlistId: Long)
 
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
+    suspend fun allPlaylists(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlist_tracks ORDER BY playlistId, position")
+    suspend fun allEntries(): List<PlaylistTrackEntity>
+
+    @Query("UPDATE playlists SET name = :name WHERE id = :playlistId")
+    suspend fun rename(playlistId: Long, name: String)
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId")
+    suspend fun clearTracks(playlistId: Long)
+
+    /** Cambia cuando se crea, renombra o se modifica el contenido de una lista. */
+    @Query(
+        "SELECT (SELECT COUNT(*) FROM playlists) || ':' || (SELECT COALESCE(SUM(LENGTH(name)), 0) FROM playlists) || ':' || " +
+            "(SELECT COUNT(*) FROM playlist_tracks) || ':' || (SELECT COALESCE(SUM(position + LENGTH(trackId)), 0) FROM playlist_tracks)",
+    )
+    fun observeStamp(): Flow<String>
+
+    @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     fun observePlaylists(): Flow<List<PlaylistEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

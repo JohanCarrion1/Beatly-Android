@@ -6,6 +6,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -31,6 +37,26 @@ interface VerifierStore {
     fun save(value: String?)
 }
 
+/** Guarda la sesión de Supabase (tokens) para poder usar la base de datos sin volver a iniciar sesión. */
+interface TokenStore {
+    fun load(): String?
+    fun save(value: String?)
+}
+
+class MemoryTokenStore : TokenStore {
+    private var value: String? = null
+    override fun load() = value
+    override fun save(value: String?) { this.value = value }
+}
+
+@Serializable
+data class SessionTokens(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresAtMs: Long,
+    val userId: String,
+)
+
 sealed interface AuthStatus {
     data object Idle : AuthStatus
     data object Working : AuthStatus
@@ -49,11 +75,65 @@ class SupabaseAuth(
     private val sessionManager: SessionManager,
     private val verifiers: VerifierStore,
     private val scope: CoroutineScope,
+    private val tokens: TokenStore = MemoryTokenStore(),
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val baseUrl = baseUrl.trim().trimEnd('/')
     private val json = Json { ignoreUnknownKeys = true }
     private val _status = MutableStateFlow<AuthStatus>(AuthStatus.Idle)
     val status: StateFlow<AuthStatus> = _status.asStateFlow()
+
+    private val sessionLock = Mutex()
+    private val _hasSession = MutableStateFlow(tokens.load() != null)
+
+    /** True cuando hay una sesión de Supabase guardada (iniciaste con Google en esta versión). */
+    val hasSession: StateFlow<Boolean> = _hasSession.asStateFlow()
+
+    val userId: String? get() = readTokens()?.userId
+
+    init {
+        // Al cerrar sesión se olvidan los tokens.
+        scope.launch {
+            combine(sessionManager.isReady, sessionManager.isLoggedIn) { ready, logged -> ready && !logged }
+                .collect { loggedOut -> if (loggedOut) storeTokens(null) }
+        }
+    }
+
+    private fun readTokens(): SessionTokens? =
+        tokens.load()?.let { runCatching { json.decodeFromString<SessionTokens>(it) }.getOrNull() }
+
+    private fun storeTokens(value: SessionTokens?) {
+        tokens.save(value?.let { json.encodeToString(it) })
+        _hasSession.value = value != null
+    }
+
+    /**
+     * Un token de acceso válido para la base de datos (se renueva solo cuando va a caducar), o null
+     * si no hay sesión, caducó del todo o no hay conexión para renovarla.
+     */
+    suspend fun accessToken(forceRefresh: Boolean = false): String? = sessionLock.withLock {
+        val current = readTokens() ?: return null
+        if (!forceRefresh && current.expiresAtMs - 60_000 > clock()) return current.accessToken
+        try {
+            withContext(Dispatchers.IO) { refresh(current) }?.also { storeTokens(it) }?.accessToken
+                ?: run { storeTokens(null); null }
+        } catch (offline: java.io.IOException) {
+            null
+        }
+    }
+
+    private fun refresh(current: SessionTokens): SessionTokens? {
+        val body = JsonObject(mapOf("refresh_token" to JsonPrimitive(current.refreshToken)))
+            .toString().toRequestBody("application/json".toMediaType())
+        val request = Request.Builder().url("$baseUrl/auth/v1/token?grant_type=refresh_token")
+            .header("apikey", apiKey).post(body).build()
+        client.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (response.code in 400..403) return null
+            if (!response.isSuccessful) throw java.io.IOException("Supabase ${response.code}")
+            return parseTokens(text, clock())
+        }
+    }
 
     val isConfigured: Boolean get() = baseUrl.startsWith("https://") && apiKey.isNotBlank()
 
@@ -98,7 +178,8 @@ class SupabaseAuth(
             else -> {
                 _status.value = AuthStatus.Working
                 try {
-                    val account = withContext(Dispatchers.IO) { exchange(code, verifier) }
+                    val (account, session) = withContext(Dispatchers.IO) { exchange(code, verifier) }
+                    session?.let { storeTokens(it) }
                     sessionManager.logInWithGoogle(account.displayName, account.email, account.photoUrl)
                     _status.value = AuthStatus.Idle
                 } catch (failure: AuthException) {
@@ -114,7 +195,7 @@ class SupabaseAuth(
 
     data class Account(val displayName: String, val email: String, val photoUrl: String?)
 
-    private fun exchange(code: String, verifier: String): Account {
+    private fun exchange(code: String, verifier: String): Pair<Account, SessionTokens?> {
         val body = JsonObject(
             mapOf("auth_code" to JsonPrimitive(code), "code_verifier" to JsonPrimitive(verifier)),
         ).toString().toRequestBody("application/json".toMediaType())
@@ -132,7 +213,8 @@ class SupabaseAuth(
                 }.getOrNull()
                 throw AuthException(reason?.take(140) ?: "Supabase rechazó el inicio de sesión (${response.code})")
             }
-            return parseAccount(text) ?: throw AuthException("La cuenta de Google no trae un correo")
+            val account = parseAccount(text) ?: throw AuthException("La cuenta de Google no trae un correo")
+            return account to parseTokens(text, clock())
         }
     }
 
@@ -158,6 +240,17 @@ class SupabaseAuth(
                         decode(pair.substring(0, index)) to decode(pair.substring(index + 1))
                 }.toMap()
         }
+
+        fun parseTokens(responseBody: String, now: Long): SessionTokens? = runCatching {
+            val root = Json.parseToJsonElement(responseBody).jsonObject
+            fun text(key: String) = root[key]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            SessionTokens(
+                accessToken = text("access_token")!!,
+                refreshToken = text("refresh_token")!!,
+                expiresAtMs = now + (root["expires_in"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 3600L) * 1000,
+                userId = root["user"]!!.jsonObject["id"]!!.jsonPrimitive.content,
+            )
+        }.getOrNull()
 
         fun parseAccount(responseBody: String): Account? {
             val user = runCatching {

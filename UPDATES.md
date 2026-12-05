@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.15** (código Android **16**), preparada sobre la rama
+La versión actual es **1.1.16** (código Android **17**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,15 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.16
+
+- Tus músicas ya no se pierden: los «Me gusta» y las listas se guardan en la base de datos
+  (Supabase) ligados a tu cuenta de Google y se mantienen sincronizados.
+- La primera vez se juntan las del teléfono con las de la nube (no se borra nada); después los
+  cambios y borrados viajan en los dos sentidos. Se sincroniza al abrir la app y poco después de cada cambio.
+- Hay que cerrar sesión y volver a entrar con Google una vez para activar la copia. El menú de perfil
+  muestra el estado. Las descargas no se sincronizan (son archivos del teléfono).
 
 ## 1.1.15
 
