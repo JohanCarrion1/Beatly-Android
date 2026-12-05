@@ -64,6 +64,8 @@ android {
             "String", "SUPABASE_KEY",
             "\"${envValue("SUPABASE_KEY", "sb_publishable_d-8sgKeVFW4S84SCv8QTCg_8vuludQV")}\"",
         )
+        // ID de cliente "Web" de Google (público): activa el selector de cuentas dentro de la app.
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${envValue("GOOGLE_WEB_CLIENT_ID")}\"")
         buildConfigField("String", "AUTH_DEFAULT_EMAIL", "\"${envValue("AUTH_DEFAULT_EMAIL")}\"")
         buildConfigField("String", "AUTH_DEFAULT_PASSWORD", "\"${envValue("AUTH_DEFAULT_PASSWORD")}\"")
         buildConfigField(
@@ -185,6 +187,10 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.coil.compose)
+
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
 
     implementation(libs.androidx.palette)
 

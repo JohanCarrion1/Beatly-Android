@@ -178,10 +178,7 @@ class SupabaseAuth(
             else -> {
                 _status.value = AuthStatus.Working
                 try {
-                    val (account, session) = withContext(Dispatchers.IO) { exchange(code, verifier) }
-                    session?.let { storeTokens(it) }
-                    sessionManager.logInWithGoogle(account.displayName, account.email, account.photoUrl)
-                    _status.value = AuthStatus.Idle
+                    finish(withContext(Dispatchers.IO) { exchange(code, verifier) })
                 } catch (failure: AuthException) {
                     _status.value = AuthStatus.Failed(failure.message.orEmpty())
                 } catch (failure: java.io.IOException) {
@@ -191,16 +188,48 @@ class SupabaseAuth(
         }
     }
 
+    /**
+     * Inicio de sesión nativo: Google entrega un ID token (con [nonce] sin hashear) y Supabase lo
+     * cambia por la sesión, igual que en el flujo del navegador.
+     */
+    suspend fun signInWithIdToken(idToken: String, nonce: String) {
+        _status.value = AuthStatus.Working
+        try {
+            val body = JsonObject(
+                mapOf(
+                    "provider" to JsonPrimitive("google"),
+                    "id_token" to JsonPrimitive(idToken),
+                    "nonce" to JsonPrimitive(nonce),
+                ),
+            )
+            finish(withContext(Dispatchers.IO) { tokenRequest("id_token", body) })
+        } catch (failure: AuthException) {
+            _status.value = AuthStatus.Failed(failure.message.orEmpty())
+        } catch (failure: java.io.IOException) {
+            _status.value = AuthStatus.Failed("Sin conexión. Revisa tu internet e inténtalo de nuevo")
+        }
+    }
+
+    private suspend fun finish(result: Pair<Account, SessionTokens?>) {
+        val (account, session) = result
+        session?.let { storeTokens(it) }
+        sessionManager.logInWithGoogle(account.displayName, account.email, account.photoUrl)
+        _status.value = AuthStatus.Idle
+    }
+
     class AuthException(message: String) : Exception(message)
 
     data class Account(val displayName: String, val email: String, val photoUrl: String?)
 
-    private fun exchange(code: String, verifier: String): Pair<Account, SessionTokens?> {
-        val body = JsonObject(
-            mapOf("auth_code" to JsonPrimitive(code), "code_verifier" to JsonPrimitive(verifier)),
-        ).toString().toRequestBody("application/json".toMediaType())
+    private fun exchange(code: String, verifier: String): Pair<Account, SessionTokens?> = tokenRequest(
+        "pkce",
+        JsonObject(mapOf("auth_code" to JsonPrimitive(code), "code_verifier" to JsonPrimitive(verifier))),
+    )
+
+    private fun tokenRequest(grantType: String, payload: JsonObject): Pair<Account, SessionTokens?> {
+        val body = payload.toString().toRequestBody("application/json".toMediaType())
         val request = Request.Builder()
-            .url("$baseUrl/auth/v1/token?grant_type=pkce")
+            .url("$baseUrl/auth/v1/token?grant_type=$grantType")
             .header("apikey", apiKey)
             .post(body)
             .build()

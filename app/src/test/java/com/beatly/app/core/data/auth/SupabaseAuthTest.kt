@@ -133,4 +133,28 @@ class SupabaseAuthTest {
             assertEquals("a2", a.accessToken())          // ya renovado
         }
     }
+
+    @Test fun nativeIdTokenIsExchangedForASession() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setBody(
+                    """{"access_token":"a1","refresh_token":"r1","expires_in":3600,
+                    "user":{"id":"u-9","email":"juan@gmail.com","user_metadata":{"full_name":"Juan"}}}""",
+                ),
+            )
+            val session = Session()
+            val tokens = MemoryTokenStore()
+            val a = SupabaseAuth(
+                OkHttpClient(), server.url("/").toString(), "clave", session, Store(),
+                CoroutineScope(Dispatchers.Unconfined), tokens,
+            )
+            a.signInWithIdToken("el-id-token", "el-nonce")
+            val request = server.takeRequest()
+            assertEquals("/auth/v1/token?grant_type=id_token", request.path)
+            val sent = request.body.readUtf8()
+            assertTrue("\"provider\":\"google\"" in sent && "\"id_token\":\"el-id-token\"" in sent && "\"nonce\":\"el-nonce\"" in sent)
+            assertEquals("Juan", session.google?.first)
+            assertEquals("u-9", a.userId)
+        }
+    }
 }

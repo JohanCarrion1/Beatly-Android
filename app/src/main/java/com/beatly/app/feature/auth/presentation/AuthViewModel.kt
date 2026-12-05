@@ -50,6 +50,13 @@ class AuthViewModel(
     /** La dirección de Google (vía Supabase) que debe abrir el navegador; null si no se puede. */
     fun googleLoginUrl(): String? = supabaseAuth.startUrl()
 
+    /** Termina el inicio de sesión nativo: cambia el ID token de Google por la sesión de Supabase. */
+    fun googleIdToken(idToken: String, nonce: String) {
+        viewModelScope.launch { supabaseAuth.signInWithIdToken(idToken, nonce) }
+    }
+
+    fun onGoogleCancelled() = supabaseAuth.reportFailure("Cancelaste el inicio de sesión")
+
     fun onBrowserMissing() = supabaseAuth.reportFailure("No se pudo abrir el navegador")
 
     fun onEmailChange(value: String) {

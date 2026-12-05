@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.16** (código Android **17**), preparada sobre la rama
+La versión actual es **1.1.17** (código Android **18**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,13 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.17
+
+- «Continuar con Google» ahora abre el selector de cuentas dentro de la app (sin pasar por el
+  navegador). Si no está disponible o falla, usa el navegador como antes.
+- Necesita el cliente de Google tipo Android (paquete `com.beatly.app` + SHA-1 de la firma) y el ID
+  del cliente Web en la compilación.
 
 ## 1.1.16
 
