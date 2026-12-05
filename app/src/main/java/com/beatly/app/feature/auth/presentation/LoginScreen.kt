@@ -25,10 +25,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,11 +47,9 @@ fun LoginScreen(
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onLogin: () -> Unit,
-    onGoogleLogin: (GoogleAccount) -> Unit,
+    onGoogleLogin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showGoogleDialog by remember { mutableStateOf(false) }
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -140,18 +134,7 @@ fun LoginScreen(
             }
             Spacer(Modifier.height(Dimens.SpaceLg))
 
-            GoogleSignInButton(onClick = { showGoogleDialog = true })
-        }
-
-        if (showGoogleDialog) {
-            GoogleSignInDialog(
-                accounts = SAMPLE_GOOGLE_ACCOUNTS,
-                onAccountSelected = { account ->
-                    showGoogleDialog = false
-                    onGoogleLogin(account)
-                },
-                onDismiss = { showGoogleDialog = false },
-            )
+            GoogleSignInButton(onClick = onGoogleLogin)
         }
     }
 }

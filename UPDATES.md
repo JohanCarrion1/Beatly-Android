@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.14** (código Android **15**), preparada sobre la rama
+La versión actual es **1.1.15** (código Android **16**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,13 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.15
+
+- Inicio de sesión con Google real, a través de Supabase (proyecto «beatly»): «Continuar con Google»
+  abre el navegador, eliges tu cuenta y vuelves a la app con tu nombre, correo y foto.
+- Se quitó el selector de cuentas de prueba. Requiere activar el proveedor Google en Supabase
+  (pasos en el chat) y añadir `beatly://auth-callback` a las Redirect URLs.
 
 ## 1.1.14
 

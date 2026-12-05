@@ -1,6 +1,9 @@
 package com.beatly.app
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.beatly.app.core.navigation.MainScreen
@@ -17,6 +20,7 @@ fun BeatlyRoot() {
 
     // The splash screen stays up until the saved session is known: no login flash for signed-in users.
     if (!isReady) return
+    val context = LocalContext.current
 
     if (isLoggedIn) {
         MainScreen()
@@ -26,7 +30,12 @@ fun BeatlyRoot() {
             onEmailChange = authViewModel::onEmailChange,
             onPasswordChange = authViewModel::onPasswordChange,
             onLogin = authViewModel::login,
-            onGoogleLogin = authViewModel::loginWithGoogle,
+            onGoogleLogin = {
+                authViewModel.googleLoginUrl()?.let { url ->
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                        .onFailure { authViewModel.onBrowserMissing() }
+                }
+            },
         )
     }
 }

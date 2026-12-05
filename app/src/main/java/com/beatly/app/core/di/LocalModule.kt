@@ -34,6 +34,16 @@ val localModule = module {
     }
     single { UserPreferences(get()) }
     single<SessionManager> { DataStoreSessionManager(get(), get(named(APP_SCOPE))) }
+    single {
+        com.beatly.app.core.data.auth.SupabaseAuth(
+            client = get(),
+            baseUrl = com.beatly.app.BuildConfig.SUPABASE_URL,
+            apiKey = com.beatly.app.BuildConfig.SUPABASE_KEY,
+            sessionManager = get(),
+            verifiers = com.beatly.app.core.data.auth.PrefsVerifierStore(androidContext()),
+            scope = get(named(APP_SCOPE)),
+        )
+    }
 
     single {
         Room.databaseBuilder(

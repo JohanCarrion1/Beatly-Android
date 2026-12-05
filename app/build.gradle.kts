@@ -55,6 +55,15 @@ android {
             "UPPBEAT_SEARCH_PATH",
             "\"${envValue("UPPBEAT_SEARCH_PATH", "search")}\""
         )
+        buildConfigField(
+            "String", "SUPABASE_URL",
+            "\"${envValue("SUPABASE_URL", "https://pmdyuzjlnngcivhxuwgi.supabase.co")}\"",
+        )
+        // Clave pública (publishable): está pensada para ir dentro de la app.
+        buildConfigField(
+            "String", "SUPABASE_KEY",
+            "\"${envValue("SUPABASE_KEY", "sb_publishable_d-8sgKeVFW4S84SCv8QTCg_8vuludQV")}\"",
+        )
         buildConfigField("String", "AUTH_DEFAULT_EMAIL", "\"${envValue("AUTH_DEFAULT_EMAIL")}\"")
         buildConfigField("String", "AUTH_DEFAULT_PASSWORD", "\"${envValue("AUTH_DEFAULT_PASSWORD")}\"")
         buildConfigField(
