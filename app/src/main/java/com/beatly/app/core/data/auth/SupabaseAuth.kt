@@ -85,12 +85,13 @@ class SupabaseAuth(
     suspend fun complete(url: String) {
         val params = paramsOf(url)
         val error = params["error_description"] ?: params["error"]
+        val denied = listOf(params["error"], params["error_code"], error).any { it?.contains("denied", true) == true }
         val code = params["code"]
         val verifier = verifiers.load()
         verifiers.save(null)
         when {
             error != null -> _status.value = AuthStatus.Failed(
-                if (error.contains("access_denied", true)) "Cancelaste el inicio de sesión" else error.take(140),
+                if (denied) "Cancelaste el inicio de sesión" else error.take(140),
             )
             code.isNullOrBlank() -> _status.value = AuthStatus.Failed("Google no devolvió un código de acceso")
             verifier == null -> _status.value = AuthStatus.Failed("La sesión caducó. Vuelve a tocar «Continuar con Google»")
