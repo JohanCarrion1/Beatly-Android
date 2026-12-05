@@ -65,7 +65,7 @@ android {
             "\"${envValue("SUPABASE_KEY", "sb_publishable_d-8sgKeVFW4S84SCv8QTCg_8vuludQV")}\"",
         )
         // ID de cliente "Web" de Google (público): activa el selector de cuentas dentro de la app.
-        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${envValue("GOOGLE_WEB_CLIENT_ID")}\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"${envValue("GOOGLE_WEB_CLIENT_ID", "859382943349-7iv06cm84bnh4rokbi7n3nsdfcmne6n5.apps.googleusercontent.com")}\"")
         buildConfigField("String", "AUTH_DEFAULT_EMAIL", "\"${envValue("AUTH_DEFAULT_EMAIL")}\"")
         buildConfigField("String", "AUTH_DEFAULT_PASSWORD", "\"${envValue("AUTH_DEFAULT_PASSWORD")}\"")
         buildConfigField(
