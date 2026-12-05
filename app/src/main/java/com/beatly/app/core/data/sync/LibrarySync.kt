@@ -73,7 +73,11 @@ class LibrarySync(
         }
     }
 
-    suspend fun syncNow() = lock.withLock {
+    suspend fun syncNow() {
+        lock.withLock { syncLocked() }
+    }
+
+    private suspend fun syncLocked() {
         val userId = auth.userId ?: return
         _status.value = SyncStatus.Working
         try {
@@ -83,13 +87,15 @@ class LibrarySync(
             scope.launch { delay(60_000); retry.tryEmit(Unit) }
         } catch (e: SyncException) {
             _status.value = SyncStatus.Failed(e.message ?: "No se pudo sincronizar")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             _status.value = SyncStatus.Failed("No se pudo sincronizar")
         }
     }
 
     private suspend fun run(userId: String) {
-        var base = baseStore.load().let { if (it.userId == userId) it else SyncBase(userId) }
+        val base = baseStore.load().let { if (it.userId == userId) it else SyncBase(userId) }
 
         // ---- Me gusta ----
         val localLikes = likes.all().associate { it.trackId to it.likedAt.toString() }
