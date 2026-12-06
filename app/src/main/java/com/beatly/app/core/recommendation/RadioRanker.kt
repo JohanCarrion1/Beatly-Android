@@ -3,6 +3,7 @@ package com.beatly.app.core.recommendation
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.util.ArtistFilter
 import com.beatly.app.core.domain.util.TrackMatcher
+import com.beatly.app.core.domain.util.TrackNoise
 
 /** Where a recommendation candidate came from; [weight] is its starting score. */
 enum class Pool(val weight: Double) {
@@ -71,6 +72,8 @@ object RadioRanker {
         val blocked = exclude + profile.recentlySkipped(now)
         val pool = candidates
             .filter { TasteProfile.songKey(it.track) !in blocked }
+            // Karaoke, covers, sleep ambience, sped-up edits... never as "similar music".
+            .filter { !TrackNoise.isJunk(it.track) }
             .map { it to score(it, seedGenres, profile, now) + jitter() }
             .sortedByDescending { it.second }
             .distinctBy { TrackMatcher.dedupeKey(it.first.track.title, it.first.track.artist) }

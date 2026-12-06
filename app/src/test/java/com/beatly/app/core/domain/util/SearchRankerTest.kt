@@ -1,0 +1,89 @@
+package com.beatly.app.core.domain.util
+
+import com.beatly.app.core.domain.model.Artist
+import com.beatly.app.core.domain.model.Track
+import com.beatly.app.core.domain.model.TrackSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SearchRankerTest {
+    private fun t(title: String, artist: String, pop: Long = 0, source: TrackSource = TrackSource.DEEZER, id: String? = null) =
+        Track(id ?: "$source:$title$artist", title, artist, "", source, popularity = pop)
+
+    @Test fun theExactSongComesFirstAndUnrelatedTitlesAreDropped() {
+        val results = listOf(
+            t("Una Noche en Medellín", "Cris MJ", 900_000),
+            t("una noche", "alleh"),
+            t("Un Año Más", "Carlos Rivera"),
+            t("Un Año", "Sebastian Yatra", 500_000),
+            t("Una Noche Más", "Kevin Roldan"),
+            t("Un Año (En Vivo)", "Sebastian Yatra"),
+            t("Un Año Sin Lluvia", "Selena Gomez"),
+            t("Un Año Mas", "Mecano"),
+        )
+        val ranked = SearchRanker.rank("un año", results).map { it.title }
+        assertEquals("Un Año", ranked.first())
+        assertFalse("Una Noche en Medellín" in ranked)
+        assertFalse("una noche" in ranked)
+    }
+
+    @Test fun artistPlusSongFindsTheRightRecording() {
+        val results = listOf(
+            t("Duele", "Otro Artista"),
+            t("Duele", "Reik", 300_000),
+            t("Reik - Duele (Video Oficial)", "ReikVEVO", source = TrackSource.INVIDIOUS),
+            t("Cuando Duele", "Reik"),
+            t("Peligro", "Reik"),
+        )
+        val ranked = SearchRanker.rank("duele reik", results)
+        assertEquals("Duele", ranked.first().title)
+        assertEquals("Reik", ranked.first().artist)
+    }
+
+    @Test fun covers_karaoke_and_remixes_go_after_the_original() {
+        val results = listOf(
+            t("Despacito (Karaoke Version)", "Karaoke Hits", 800_000),
+            t("Despacito (Remix)", "Luis Fonsi", 700_000),
+            t("Despacito", "Luis Fonsi", 600_000),
+            t("Despacito Cover", "Ana", 1),
+        )
+        val ranked = SearchRanker.rank("despacito", results).map { it.title }
+        assertEquals("Despacito", ranked.first())
+        assertEquals("Despacito (Remix)", ranked[1])
+    }
+
+    @Test fun typosAndHalfTypedWordsStillMatch() {
+        val results = listOf(t("Bohemian Rhapsody", "Queen"), t("Another One Bites the Dust", "Queen"), t("Radio Ga Ga", "Queen"), t("Under Pressure", "Queen"), t("Killer Queen", "Queen"))
+        assertEquals("Bohemian Rhapsody", SearchRanker.rank("bohemian rapsody", results).first().title)
+        assertEquals("Under Pressure", SearchRanker.rank("under pres", results).first().title)
+    }
+
+    @Test fun fewResultsAreKeptEvenWhenLoose() {
+        val results = listOf(t("Algo Distinto", "Alguien"), t("Otra Cosa", "Alguien"))
+        assertEquals(2, SearchRanker.rank("palabra rara", results).size)
+    }
+
+    @Test fun junkIsRecognisedOnlyWhenNotRequested() {
+        assertTrue(TrackNoise.isJunk(t("Hit (Karaoke Version)", "Karaoke Hits")))
+        assertFalse(TrackNoise.isJunk(t("Hit (Karaoke Version)", "Karaoke Hits"), "hit karaoke"))
+        assertTrue(TrackNoise.isJunk(t("Endel Sleep Soundscape", "Endel")))
+        assertFalse(TrackNoise.isJunk(t("Recover", "Chvrches")))
+    }
+
+    @Test fun aSongTitleThatIsAlsoAnArtistNameIsASongSearch() {
+        val artist = Artist("7", "Un Año", null, 40_000, 1)
+        val songs = listOf(t("Un Año", "Sebastian Yatra"), t("Un Año", "Reik"), t("Un Año Más", "Carlos Rivera"))
+        assertNull(ArtistFilter.artistForQuery("un año", listOf(artist), songs))
+        val star = Artist("8", "Un Año", null, 5_000_000, 1)
+        assertEquals("8", ArtistFilter.artistForQuery("un año", listOf(star), songs)?.id)
+    }
+
+    @Test fun typingTheStartOfASongIsNotAnArtistSearch() {
+        val artist = Artist("9", "Bailando Sola Band", null, 80_000, 3)
+        val songs = listOf(t("Bailando Sola", "Rosana"), t("Bailando", "Enrique Iglesias"))
+        assertNull(ArtistFilter.artistForQuery("bailando sol", listOf(artist), songs))
+    }
+}

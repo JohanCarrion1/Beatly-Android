@@ -46,10 +46,22 @@ class DeezerCatalogRepositoryImpl(
             api.searchPlaylists(query.trim(), PAGE_SIZE, offset(page)).data.mapNotNull { it.toPlaylist() }
         }.getOrDefault(emptyList())
 
-    override suspend fun searchTracks(query: String, page: Int): List<Track> =
-        runCatching {
-            api.search(query.trim(), PAGE_SIZE, offset(page)).data.mapNotNull { it.toTrack() }
-        }.getOrDefault(emptyList())
+    override suspend fun searchTracks(query: String, page: Int): List<Track> = coroutineScope {
+        val text = query.trim()
+        // The free-text search buries exact titles and small songs; the "track:" search is precise.
+        val plain = async {
+            runCatching { api.search(text, TRACK_SEARCH_SIZE, trackOffset(page)).data }.getOrDefault(emptyList())
+        }
+        val exact = async {
+            if (page > 1 || text.contains('"')) emptyList()
+            else runCatching { api.search("track:\"$text\"", PAGE_SIZE, null).data }.getOrDefault(emptyList())
+        }
+        val byId = LinkedHashMap<Long, DeezerTrackDto>()
+        (exact.await() + plain.await()).forEach { row -> row.id?.let { byId.putIfAbsent(it, row) } }
+        byId.values.mapNotNull { it.toTrack() }
+    }
+
+    private fun trackOffset(page: Int): Int? = (((page.coerceAtLeast(1)) - 1) * TRACK_SEARCH_SIZE).takeIf { it > 0 }
 
     override suspend fun artist(artistId: String): Artist? =
         runCatching { api.artist(artistId).toArtist() }.getOrNull()
@@ -232,6 +244,7 @@ class DeezerCatalogRepositoryImpl(
 
     private companion object {
         const val PAGE_SIZE = 25
+        const val TRACK_SEARCH_SIZE = 50
         const val TOP_TRACKS_LIMIT = 20
         const val ALBUMS_PAGE_SIZE = 100
         const val ALBUMS_MAX_PAGES = 10

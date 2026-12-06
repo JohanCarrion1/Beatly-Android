@@ -100,16 +100,28 @@ object ArtistFilter {
             if (wanted.isEmpty()) continue
             val exact = artists.filter { key(it.name) == wanted }.maxByOrNull { it.fanCount }
             if (exact != null) {
-                // A tiny artist that shares its name with a song is not what was searched.
-                val isSongTitle = exact.fanCount < SMALL_ARTIST_FANS && tracks.firstOrNull()?.let {
-                    key(it.title) == wanted && key(it.artist) != wanted
-                } == true
+                // An artist that shares its name with a song is not what was searched when the
+                // catalogue knows that song by other performers (the smaller the artist, the fewer
+                // songs it takes to prove it).
+                val songs = tracks.take(SONG_EVIDENCE_WINDOW).count {
+                    key(TrackMatcher.canonicalTitle(it.title)) == wanted && key(it.artist) != wanted
+                }
+                val isSongTitle = when {
+                    songs == 0 -> false
+                    exact.fanCount < SMALL_ARTIST_FANS -> true
+                    songs >= 3 -> exact.fanCount < BIG_ARTIST_FANS
+                    else -> exact.fanCount < MID_ARTIST_FANS
+                }
                 return if (isSongTitle) null else exact
             }
         }
         // Still typing the name: "corazon serr" -> "Corazón Serrano".
         val typed = key(query)
         if (typed.length < MIN_PREFIX) return null
+        // ...but not when what is being typed is the start of a song title.
+        if (tracks.take(SONG_EVIDENCE_WINDOW).any { key(TrackMatcher.canonicalTitle(it.title)).startsWith(typed) &&
+                !key(it.artist).startsWith(typed) }
+        ) return null
         return artists.filter {
             val name = key(it.name)
             name.startsWith(typed) && typed.length * 10 >= name.length * 7 && it.fanCount >= PREFIX_FANS
@@ -147,6 +159,9 @@ object ArtistFilter {
         "todas", "las", "sus", "artista",
     )
     private const val SMALL_ARTIST_FANS = 1_000L
+    private const val MID_ARTIST_FANS = 150_000L
+    private const val BIG_ARTIST_FANS = 1_500_000L
+    private const val SONG_EVIDENCE_WINDOW = 8
     private const val PREFIX_FANS = 10_000L
     private const val MIN_PREFIX = 4
 }

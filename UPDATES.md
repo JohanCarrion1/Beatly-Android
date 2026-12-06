@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.18** (código Android **19**), preparada sobre la rama
+La versión actual es **1.1.19** (código Android **20**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,16 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.19
+
+- Búsqueda: los resultados se ordenan por parecido a lo que escribes (la canción exacta primero,
+  luego «artista + canción», luego lo parecido) y se descartan los que no tienen nada que ver
+  (ya no sale «Una Noche…» al buscar «Un año»). Aguanta errores de tipeo y palabras a medio escribir.
+- Más canciones: se pide a Deezer también la búsqueda exacta por título y hasta 50 resultados.
+- Si buscas una canción cuyo nombre coincide con un artista, ya no te abre el artista.
+- Radio y autoplay: se descartan karaokes, covers, versiones aceleradas/ralentizadas y sonidos
+  para dormir; los remix y en vivo salen después del original en la búsqueda.
 
 ## 1.1.18
 

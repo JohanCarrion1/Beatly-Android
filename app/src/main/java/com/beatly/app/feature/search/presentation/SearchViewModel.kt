@@ -17,6 +17,7 @@ import com.beatly.app.core.domain.repository.LikeRepository
 import com.beatly.app.core.domain.repository.MusicRepository
 import com.beatly.app.core.domain.repository.PlaylistRepository
 import com.beatly.app.core.domain.util.ArtistFilter
+import com.beatly.app.core.domain.util.SearchRanker
 import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.domain.util.networkResult
 import kotlin.coroutines.cancellation.CancellationException
@@ -193,7 +194,7 @@ class SearchViewModel(
                     sources.cancel()
                 } else {
                     val results = sources.await()
-                    val merged = (catalogTracks + results).distinctSongs()
+                    val merged = SearchRanker.rank(query, (catalogTracks + results).distinctSongs())
                     // Artists unknown to the catalogue: if several songs are credited to exactly
                     // what was typed, show only those.
                     val wanted = ArtistFilter.key(query)
@@ -272,7 +273,8 @@ class SearchViewModel(
         val results = networkResult { musicRepository.search(query, page) }.orEmpty()
         _uiState.update { state ->
             if (state.query != query) return@update state
-            val merged = (state.tracks + results).distinctSongs()
+            val fresh = SearchRanker.rank(query, results.filter { r -> state.tracks.none { it.id == r.id } })
+            val merged = (state.tracks + fresh).distinctSongs()
             state.copy(
                 isLoadingMore = false,
                 tracks = merged,
