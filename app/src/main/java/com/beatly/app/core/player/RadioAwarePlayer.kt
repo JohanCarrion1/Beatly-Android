@@ -10,6 +10,7 @@ import androidx.media3.common.Player
  * the next song of the list when shuffle's order has run out, the start when repeating the whole
  * queue, or — with autoplay — the first of the similar songs the radio is fetching right now.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class RadioAwarePlayer(
     player: Player,
     private val radio: () -> RadioController?,
