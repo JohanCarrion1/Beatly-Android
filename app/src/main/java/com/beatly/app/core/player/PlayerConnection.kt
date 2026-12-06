@@ -13,6 +13,7 @@ import androidx.media3.session.SessionToken
 import com.beatly.app.core.data.preferences.RecentTrack
 import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.domain.model.Track
+import com.beatly.app.core.domain.util.ArtistFilter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -124,17 +125,17 @@ class PlayerConnection(
         connect()
     }
 
-    fun playTrack(track: Track, queue: List<Track> = listOf(track)) {
+    fun playTrack(track: Track, queue: List<Track> = listOf(track), origin: PlaySource? = null) {
         val source = if (queue.any { it.id == track.id }) queue else listOf(track) + queue
         withController { mediaController ->
-            setQueueInternal(mediaController, source, source.indexOfFirst { it.id == track.id })
+            setQueueInternal(mediaController, source, source.indexOfFirst { it.id == track.id }, origin)
         }
     }
 
-    fun setQueue(tracks: List<Track>, startIndex: Int = 0) {
+    fun setQueue(tracks: List<Track>, startIndex: Int = 0, origin: PlaySource? = null) {
         if (tracks.isEmpty()) return
         withController { mediaController ->
-            setQueueInternal(mediaController, tracks, startIndex)
+            setQueueInternal(mediaController, tracks, startIndex, origin)
         }
     }
 
@@ -142,17 +143,26 @@ class PlayerConnection(
      * Plays [songs] of one artist from [track] and then wraps around to the earlier ones, so the
      * whole list is heard before autoplay brings in similar artists.
      */
-    fun playArtist(track: Track, songs: List<Track>) {
+    fun playArtist(track: Track, songs: List<Track>, origin: PlaySource? = null) {
         val start = songs.indexOfFirst { it.id == track.id }
-        setQueue(if (start < 0) listOf(track) + songs else songs.drop(start) + songs.take(start))
+        setQueue(if (start < 0) listOf(track) + songs else songs.drop(start) + songs.take(start), 0, origin)
     }
 
     /**
      * Spotify-style tap on a single song: play it and let autoplay continue with similar music.
      * With autoplay off, [fallbackQueue] is played as before.
      */
-    fun playRadio(track: Track, fallbackQueue: List<Track> = listOf(track)) {
-        if (autoplay) setQueue(listOf(track)) else playTrack(track, fallbackQueue)
+    fun playRadio(track: Track, fallbackQueue: List<Track> = listOf(track), origin: PlaySource? = null) {
+        if (autoplay) {
+            // Other songs of the same artist found alongside are queued at once, so "next" works
+            // right away while autoplay brings in the similar music.
+            val artist = ArtistFilter.key(track.artist)
+            val same = fallbackQueue.filter { it.id != track.id && ArtistFilter.key(it.artist) == artist }
+                .distinctBy { it.id }.take(SAME_ARTIST_AT_ONCE)
+            setQueue(listOf(track) + same, 0, origin)
+        } else {
+            playTrack(track, fallbackQueue, origin)
+        }
     }
 
     /** Plays [track] and follows it with similar music, turning autoplay on. */
@@ -211,8 +221,13 @@ class PlayerConnection(
     }
 
     /** Queue stable descriptors immediately; Media3 resolves each song when it actually loads. */
-    private fun setQueueInternal(mediaController: MediaController, tracks: List<Track>, startIndex: Int) {
-        _state.update { it.copy(errorMessage = null) }
+    private fun setQueueInternal(
+        mediaController: MediaController,
+        tracks: List<Track>,
+        startIndex: Int,
+        origin: PlaySource? = null,
+    ) {
+        _state.update { it.copy(errorMessage = null, source = origin) }
         registerTracks(tracks)
         mediaController.setMediaItems(tracks.map { it.toMediaItem() }, startIndex.coerceIn(0, tracks.lastIndex), 0L)
         mediaController.prepare()
@@ -426,6 +441,7 @@ class PlayerConnection(
 
     private companion object {
         const val TAG = "BeatlyPlayer"
+        const val SAME_ARTIST_AT_ONCE = 10
         const val POSITION_INTERVAL_MS = 500L
         const val PLAYBACK_ERROR_MESSAGE = "No se encontró audio disponible de esta canción y artista. Toca reproducir para reintentar."
     }

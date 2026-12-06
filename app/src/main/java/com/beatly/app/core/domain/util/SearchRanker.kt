@@ -25,6 +25,34 @@ object SearchRanker {
         return kept.sortedWith(compareByDescending<Scored> { it.score }.thenBy { it.index }).map { it.track }
     }
 
+    /**
+     * Uploads of a song the catalogue already has ("Someone I Used to know - Morat ft. James TW" by a
+     * fan channel) only repeat it with worse artwork and metadata: dropped when the catalogue has the
+     * song and the upload adds nothing but credits and "official video" decoration. Remixes, live
+     * takes and other versions stay, because they add words.
+     */
+    fun dropShadowedUploads(tracks: List<Track>): List<Track> {
+        val catalogue = tracks.filter { it.source == TrackSource.DEEZER }
+        if (catalogue.isEmpty()) return tracks
+        class Known(val title: Set<String>, val artist: Set<String>)
+        val known = catalogue.map { c ->
+            Known(tokens(TrackMatcher.canonicalTitle(c.title)).toSet(), tokens(c.artist).toSet())
+        }
+        return tracks.filter { t ->
+            if (t.source == TrackSource.DEEZER) return@filter true
+            val words = (tokens(TrackMatcher.canonicalTitle(t.title)) + tokens(t.artist))
+                .filter { it !in UPLOAD_NOISE }.toSet()
+            if (words.isEmpty()) return@filter true
+            known.none { c ->
+                val all = c.title + c.artist
+                words.containsAll(c.title) && (words - all).all { extra ->
+                    // "Moratlandia" is the channel of "Morat".
+                    c.artist.any { it.length >= 4 && extra.startsWith(it) }
+                }
+            }
+        }
+    }
+
     private data class Scored(val track: Track, val index: Int, val score: Double, val coverage: Double)
 
     private fun score(track: Track, q: List<String>, significant: List<String>, queryKey: String, raw: String): Double {
@@ -105,6 +133,10 @@ object SearchRanker {
         return previous[b.length]
     }
 
+    private val UPLOAD_NOISE = setOf(
+        "official", "oficial", "video", "videoclip", "audio", "lyrics", "lyric", "letra", "visualizer",
+        "hd", "hq", "4k", "mv", "topic", "vevo", "ft", "feat", "featuring", "with", "con", "ingles", "espanol",
+    )
     private val STOP = setOf("de", "la", "el", "los", "las", "y", "en", "a", "the", "of", "and", "un", "una", "me", "mi", "tu", "te", "que")
     private const val MIN_COVERAGE = 0.5
     private const val MIN_KEEP = 4

@@ -77,6 +77,7 @@ class RecommendationEngine(
         exclude: List<Track>,
         count: Int = DEFAULT_COUNT,
         anchor: Track? = null,
+        fast: Boolean = false,
     ): List<Track> {
         val current = seeds.lastOrNull() ?: return emptyList()
         val now = clock()
@@ -101,7 +102,9 @@ class RecommendationEngine(
         val stationIds = direct.map { it.artistId }.toSet()
         val closest = firstStep.entries.filter { it.key !in stationIds }
             .sortedByDescending { it.value }.take(SECOND_STEP_ARTISTS)
-        val indirect = parallel(closest) { entry ->
+        // A "fast" batch skips the second step and the genre lookups: the first songs of a new
+        // radio must be on the queue within a second or two, the full batch follows later.
+        val indirect = parallel(if (fast) emptyList() else closest) { entry ->
             Neighbourhood(entry.key, 1.0, related(entry.key).map { it.id })
         }
         val similarity = ArtistGraph.similarities(direct, indirect)
@@ -147,7 +150,7 @@ class RecommendationEngine(
             stations.map { it.track.copy(artist = it.performer) }
         val blocked = (exclude + listened).map { TasteProfile.songKey(it) }.toSet()
         val fresh = candidates.filter { TasteProfile.songKey(it.track) !in blocked }
-        val tagged = tagGenres(fresh, genreIds, now, profile)
+        val tagged = if (fast) fresh else tagGenres(fresh, genreIds, now, profile)
 
         return RadioRanker.rank(
             candidates = tagged,

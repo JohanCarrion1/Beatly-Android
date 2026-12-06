@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.19** (código Android **20**), preparada sobre la rama
+La versión actual es **1.1.20** (código Android **21**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,16 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.20
+
+- Al tocar una canción buscada la cola se llena al instante, como en Spotify: primero otras
+  canciones del mismo artista que salieron en la búsqueda y enseguida una tanda rápida de música
+  parecida (antes había que esperar varios segundos y «siguiente» no hacía nada). La tanda completa
+  llega después.
+- El reproductor dice «Reproduciendo desde Buscar» y el nombre de tu búsqueda.
+- En la búsqueda ya no aparecen las subidas de fans repetidas de una canción que el catálogo ya
+  tiene (p. ej. «Someone I Used to know - Morat ft. James TW» del canal Moratlandia).
 
 ## 1.1.19
 

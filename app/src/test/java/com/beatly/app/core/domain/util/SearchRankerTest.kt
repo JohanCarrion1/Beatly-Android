@@ -86,4 +86,14 @@ class SearchRankerTest {
         val songs = listOf(t("Bailando Sola", "Rosana"), t("Bailando", "Enrique Iglesias"))
         assertNull(ArtistFilter.artistForQuery("bailando sol", listOf(artist), songs))
     }
+
+    @Test fun fanUploadsOfACatalogueSongAreDropped_butVersionsStay() {
+        val studio = t("Someone I Used to Know", "Morat, James TW", 400_000)
+        val upload = t("Someone I Used to know - Morat ft. James TW (Inglés/Español)", "Moratlandia", source = TrackSource.INVIDIOUS)
+        val official = t("Morat, James TW - Someone I Used to Know (Official Video)", "MoratVEVO", source = TrackSource.INVIDIOUS)
+        val live = t("Someone I Used to Know (Live)", "Morat", source = TrackSource.INVIDIOUS)
+        val other = t("Someone I Used to Know", "Gotye", 900_000)
+        val kept = SearchRanker.dropShadowedUploads(listOf(studio, upload, official, live, other))
+        assertEquals(listOf(studio, live, other), kept)
+    }
 }

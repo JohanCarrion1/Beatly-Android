@@ -114,8 +114,13 @@ class RadioController(
                 ?.let(::trackOf)?.let { anchor = it }
             val chosen = anchor
 
+            // The very first batch of a new radio is the quick one, so the queue fills at once.
+            val quick = addedByRadio.isEmpty()
             val next = withTimeoutOrNull(TIMEOUT_MS) {
-                networkResult { engine.recommend(seeds, queued + heard, anchor = chosen) }
+                networkResult {
+                    if (quick) engine.recommend(seeds, queued + heard, count = QUICK_COUNT, anchor = chosen, fast = true)
+                    else engine.recommend(seeds, queued + heard, anchor = chosen)
+                }
             }.orEmpty()
 
             // The listener may have started something else while we were looking.
@@ -173,6 +178,7 @@ class RadioController(
     private companion object {
         const val TAG = "BeatlyRadio"
         const val LOW_WATER = 2
+        const val QUICK_COUNT = 10
         const val KEEP_PLAYED = 50
         const val TIMEOUT_MS = 45_000L
     }

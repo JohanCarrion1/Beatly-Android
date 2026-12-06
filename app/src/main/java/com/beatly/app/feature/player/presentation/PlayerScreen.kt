@@ -92,8 +92,11 @@ fun PlayerScreen(
                 Icon(Icons.Filled.KeyboardArrowDown, "Cerrar", Modifier.size(32.dp), tint = Color.White)
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("REPRODUCIENDO", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f))
-                Text(state.currentTrack?.album ?: "Tu música", style = MaterialTheme.typography.titleSmall,
+                Text(
+                    state.source?.let { "REPRODUCIENDO DESDE ${it.kind.uppercase()}" } ?: "REPRODUCIENDO",
+                    style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f),
+                )
+                Text(state.source?.name ?: state.currentTrack?.album ?: "Tu música", style = MaterialTheme.typography.titleSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
             }
             IconButton(onClick = { state.currentTrack?.let(openMenu) }, enabled = state.currentTrack != null) {

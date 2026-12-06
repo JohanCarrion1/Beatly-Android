@@ -22,6 +22,7 @@ import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.domain.util.networkResult
 import kotlin.coroutines.cancellation.CancellationException
 import com.beatly.app.core.player.PlayerConnection
+import com.beatly.app.core.player.PlaySource
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -133,12 +134,13 @@ class SearchViewModel(
         // Resolution happens inside PlayerConnection so playback starts on the very first tap.
         val state = _uiState.value
         val queue = state.visibleTracks.ifEmpty { listOf(track) }
+        val origin = PlaySource("Buscar", "\"${state.query.trim()}\" en Buscar")
         if (state.heroArtist != null) {
             // Artist search: keep playing that artist; autoplay takes over afterwards.
-            playerConnection.playArtist(track, queue)
+            playerConnection.playArtist(track, queue, origin)
         } else {
             // A single song: continue with similar music, not with unrelated search results.
-            playerConnection.playRadio(track, queue)
+            playerConnection.playRadio(track, queue, origin)
         }
     }
 
@@ -194,7 +196,7 @@ class SearchViewModel(
                     sources.cancel()
                 } else {
                     val results = sources.await()
-                    val merged = SearchRanker.rank(query, (catalogTracks + results).distinctSongs())
+                    val merged = SearchRanker.rank(query, SearchRanker.dropShadowedUploads((catalogTracks + results).distinctSongs()))
                     // Artists unknown to the catalogue: if several songs are credited to exactly
                     // what was typed, show only those.
                     val wanted = ArtistFilter.key(query)

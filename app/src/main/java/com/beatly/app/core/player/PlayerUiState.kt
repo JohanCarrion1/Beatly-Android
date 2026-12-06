@@ -15,6 +15,9 @@ data class QueueItem(
     val artworkUrl: String? = null,
 )
 
+/** De dónde viene lo que suena, p. ej. «"someone" en Buscar» (como el "Reproduciendo desde" de Spotify). */
+data class PlaySource(val kind: String, val name: String)
+
 data class PlayerUiState(
     val mediaId: String? = null,
     val title: String? = null,
@@ -34,6 +37,7 @@ data class PlayerUiState(
     val currentIndex: Int = 0,
     val errorMessage: String? = null,
     val autoplayEnabled: Boolean = true,
+    val source: PlaySource? = null,
 ) {
     val hasCurrent: Boolean get() = title != null
 }
