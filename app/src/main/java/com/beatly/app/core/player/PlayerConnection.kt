@@ -338,8 +338,11 @@ class PlayerConnection(
                 bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode.toRepeatMode(),
-                hasNext = player.hasNextMediaItem(),
-                hasPrevious = player.hasPreviousMediaItem(),
+                // "Next" always works: shuffle's order, the end of the queue (autoplay fetches more) and repeat-all included.
+                hasNext = player.hasNextMediaItem() || player.currentMediaItemIndex < player.mediaItemCount - 1 ||
+                    (player.mediaItemCount > 0 && player.repeatMode == Player.REPEAT_MODE_ALL) ||
+                    (player.mediaItemCount > 0 && autoplay && player.repeatMode == Player.REPEAT_MODE_OFF),
+                hasPrevious = player.hasPreviousMediaItem() || player.currentMediaItemIndex > 0,
                 queue = buildQueue(player),
                 currentIndex = player.currentMediaItemIndex.coerceAtLeast(0),
             )

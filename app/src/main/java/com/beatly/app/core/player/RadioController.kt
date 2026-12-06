@@ -9,6 +9,7 @@ import com.beatly.app.core.domain.util.networkResult
 import com.beatly.app.core.recommendation.RecommendationEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -28,6 +29,21 @@ class RadioController(
 
     private var job: Job? = null
     private var emptyFor: String? = null
+    private var advanceWhenReady = false
+    private var emptyRetries = 0
+
+    /** True while autoplay is on: "next" may then wait for the radio instead of being unavailable. */
+    @Volatile
+    var autoplayOn = true
+        private set
+
+    /** "Next" at the end of the queue: fetch similar songs right now and jump to the first one. */
+    fun skipToNext() {
+        advanceWhenReady = true
+        emptyFor = null
+        emptyRetries = 0
+        extendIfNeeded(force = true)
+    }
 
     /** Songs this radio queued, and the last song the listener picked, which steers it. */
     private val addedByRadio = HashSet<String>()
@@ -38,7 +54,10 @@ class RadioController(
 
     init {
         scope.launch {
-            preferences.autoplayEnabled.collect { enabled -> if (enabled) extendIfNeeded() }
+            preferences.autoplayEnabled.collect { enabled ->
+                autoplayOn = enabled
+                if (enabled) extendIfNeeded()
+            }
         }
     }
 
@@ -95,8 +114,8 @@ class RadioController(
     private fun trackOf(item: MediaItem): Track? =
         registry[item.mediaId] ?: item.localConfiguration?.uri?.toString()?.let(PlaybackRequest::decode)
 
-    private fun extendIfNeeded() {
-        if (job?.isActive == true || !needsMore()) return
+    private fun extendIfNeeded(force: Boolean = false) {
+        if (job?.isActive == true || (!force && !needsMore())) return
         job = scope.launch {
             if (!preferences.autoplayEnabled.first()) return@launch
             val current = player.currentMediaItem ?: return@launch
@@ -132,20 +151,35 @@ class RadioController(
                 extendIfNeeded()
                 return@launch
             }
-            if (!needsMore()) return@launch
+            if (!needsMore() && !advanceWhenReady) return@launch
             val known = (0 until player.mediaItemCount).map { player.getMediaItemAt(it).mediaId }.toSet()
             val fresh = next.filter { it.id !in known }
             if (fresh.isEmpty()) {
                 emptyFor = key
                 Log.d(TAG, "Sin recomendaciones por ahora")
+                // Often just a bad moment of the connection: try again a few times before giving up.
+                if (emptyRetries++ < MAX_EMPTY_RETRIES) {
+                    delay(RETRY_DELAY_MS)
+                    emptyFor = null
+                    job = null
+                    extendIfNeeded(force = advanceWhenReady)
+                } else {
+                    advanceWhenReady = false
+                }
                 return@launch
             }
+            emptyRetries = 0
             registry.register(fresh)
             addedByRadio.addAll(fresh.map { it.id })
             val ended = player.playbackState == Player.STATE_ENDED
             val firstNew = player.mediaItemCount
             player.addMediaItems(fresh.map { it.toMediaItem() })
-            if (ended) {
+            if (advanceWhenReady) {
+                advanceWhenReady = false
+                player.seekTo(firstNew, 0L)
+                player.prepare()
+                player.play()
+            } else if (ended) {
                 player.seekTo(firstNew, 0L)
                 player.prepare()
                 player.play()
@@ -178,6 +212,8 @@ class RadioController(
     private companion object {
         const val TAG = "BeatlyRadio"
         const val LOW_WATER = 2
+        const val MAX_EMPTY_RETRIES = 3
+        const val RETRY_DELAY_MS = 4_000L
         const val QUICK_COUNT = 10
         const val KEEP_PLAYED = 50
         const val TIMEOUT_MS = 45_000L

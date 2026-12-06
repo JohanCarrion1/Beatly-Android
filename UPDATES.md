@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.20** (código Android **21**), preparada sobre la rama
+La versión actual es **1.1.21** (código Android **22**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,17 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.21
+
+- «Siguiente» ya siempre funciona (en la app, en la notificación y en la pantalla de bloqueo):
+  con aleatorio activado el reproductor se quedaba sin «siguiente» al llegar al final del orden
+  aleatorio aunque hubiera más canciones en la cola; ahora salta a la siguiente de la lista.
+- Al final de la cola, «siguiente» pide música parecida en ese momento y salta a la primera en
+  cuanto llega (antes quedaba desactivado). «Anterior» también funciona siempre y reinicia la
+  canción si ya pasaron unos segundos.
+- Si la radio no encuentra música por un fallo de conexión, reintenta sola (3 veces) en lugar de
+  rendirse hasta que cambie la canción.
 
 ## 1.1.20
 
