@@ -16,9 +16,21 @@ def verify_certificate(actual, expected):
         raise ValueError("APK signing certificate changed: this build cannot update the installed Beatly app.")
 
 
+def verify_schemes(output):
+    for scheme in ("v1", "v2", "v3"):
+        if not re.search(r"^Verified using " + scheme + r" scheme .*: true$", output, re.MULTILINE):
+            raise ValueError("APK is missing required " + scheme + " signature; installer compatibility is not verified.")
+
+
 def verify(apk):
     tools = Path(os.environ.get("ANDROID_HOME") or os.environ["ANDROID_SDK_ROOT"]) / "build-tools" / "35.0.0"
-    certs = subprocess.check_output([str(tools / "apksigner"), "verify", "--print-certs", str(apk)], text=True)
+    certs = subprocess.check_output([str(tools / "apksigner"), "verify", "--verbose", "--print-certs", str(apk)], text=True)
+    # With minSdk >= 24 apksigner skips v1 if v2 succeeds. Verify JAR signing separately.
+    legacy = subprocess.check_output([
+        str(tools / "apksigner"), "verify", "--verbose", "--min-sdk-version", "21",
+        "--max-sdk-version", "23", str(apk),
+    ], text=True)
+    verify_schemes(certs + "\n" + legacy)
     digest = re.search(r"certificate SHA-256 digest: ([0-9a-f]+)", certs)
     if not digest:
         raise ValueError("APK has no verifiable signing certificate.")

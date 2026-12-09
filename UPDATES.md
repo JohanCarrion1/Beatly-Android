@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.22** (código Android **23**), preparada sobre la rama
+La versión actual es **1.1.23** (código Android **24**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,12 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.23
+
+- Firma explícita v1, v2 y v3 para mejorar compatibilidad con instaladores que rechazan APK con solo firma v2.
+- Actions verifica los tres esquemas además del certificado fijo, paquete y versión antes de publicar.
+- Conserva el mismo certificado y todas las funciones de 1.1.22.
 
 ## 1.1.22
 

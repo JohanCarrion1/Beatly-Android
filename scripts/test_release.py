@@ -4,10 +4,18 @@ import unittest
 import version
 import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ci"))
-from verify_apk import verify_certificate
+from verify_apk import verify_certificate, verify_schemes
 
 
 class ReleaseTests(unittest.TestCase):
+    def test_v2_only_apks_are_rejected_for_installer_compatibility(self):
+        output = "Verified using v1 scheme (JAR signing): false\nVerified using v2 scheme (APK Signature Scheme v2): true\nVerified using v3 scheme (APK Signature Scheme v3): false\n"
+        with self.assertRaises(ValueError):
+            verify_schemes(output)
+        verify_schemes(output.replace(": false", ": true"))
+        with self.assertRaises(ValueError):
+            verify_schemes(output.replace("v1", "v4").replace(": false", ": true"))
+
     def test_previous_installation_certificate_is_required(self):
         pinned = (Path(__file__).resolve().parents[1] / "ci" / "signing-certificate.sha256").read_text().strip()
         verify_certificate(pinned, pinned)

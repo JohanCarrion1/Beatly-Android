@@ -92,6 +92,10 @@ android {
                 storePassword = System.getenv("BEATLY_KEYSTORE_PASSWORD") ?: "android"
                 keyAlias = System.getenv("BEATLY_KEY_ALIAS") ?: "androiddebugkey"
                 keyPassword = System.getenv("BEATLY_KEY_PASSWORD") ?: "android"
+                // Some APK installers inspect JAR signatures before handing the APK to Android.
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
