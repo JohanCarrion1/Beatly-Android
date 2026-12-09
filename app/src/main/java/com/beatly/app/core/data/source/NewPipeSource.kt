@@ -6,8 +6,16 @@ import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.source.SearchSource
 import com.beatly.app.core.domain.util.TrackMatcher
+import com.beatly.app.core.domain.util.TrackNoise
+import com.beatly.app.core.domain.util.networkResult
+import com.beatly.app.core.recommendation.SongRadioSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.Page
+import org.schabi.newpipe.extractor.playlist.PlaylistExtractor
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.localization.Localization
@@ -30,7 +38,86 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Search is lazy: items carry metadata only, and the real M4A/WebM URL is resolved on play through
  * [resolveById]. [TrackSource.INVIDIOUS] is reused on purpose — this is still YouTube.
  */
-class NewPipeSource : SearchSource {
+class NewPipeSource : SearchSource, SongRadioSource {
+    private data class Mix(
+        val extractor: PlaylistExtractor,
+        var next: Page?,
+        val created: Long,
+        var tracks: List<Track>,
+    )
+    private val mixLock = Mutex()
+    private val mixes = LinkedHashMap<String, Mix>()
+
+    /** A YouTube Mix is based on this recording, rather than an artist's top chart. */
+    override suspend fun recommendations(seed: Track, excludedIds: Set<String>): List<Track> = withContext(Dispatchers.IO) {
+        mixLock.withLock {
+            networkResult {
+                var mix = mixes[seed.id]?.takeIf { System.currentTimeMillis() - it.created < 30 * 60_000L }
+                if (mix == null) {
+                    val video = radioVideoId(seed)
+                    if (video == null || !video.matches(Regex("[A-Za-z0-9_-]{11}"))) return@networkResult emptyList()
+                    mix = openMix(video) ?: return@networkResult emptyList()
+                    mixes.remove(seed.id)
+                    mixes[seed.id] = mix
+                    while (mixes.size > 12) mixes.remove(mixes.keys.first())
+                } else if (mix.tracks.count { it.id !in excludedIds } < 12 && Page.isValid(mix.next)) {
+                    val activeMix = mix
+                    val continuation = requireNotNull(activeMix.next)
+                    val page = extractorSemaphore.withPermit {
+                        runInterruptible(Dispatchers.IO) { activeMix.extractor.getPage(continuation) }
+                    }
+                    mix.next = page.nextPage
+                    mix.tracks = (mix.tracks + page.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toTrack() })
+                        .distinctBy { it.id }.takeLast(200)
+                }
+                mix.tracks.filter {
+                    it.id != seed.id && it.id !in excludedIds &&
+                        !TrackMatcher.isMatch(seed.title, it.title, seed.artist, it.artist) &&
+                        (it.durationSeconds ?: 0) in 45..1200 && !TrackNoise.isJunk(it)
+                }
+            }.orEmpty()
+        }
+    }
+
+
+    private suspend fun radioVideoId(seed: Track): String? {
+        if (seed.id.startsWith(INVIDIOUS_PREFIX)) return seed.id.removePrefix(INVIDIOUS_PREFIX)
+        val query = seed.artist + " " + TrackMatcher.canonicalTitle(seed.title)
+        for (musicOnly in listOf(true, false)) {
+            val items = networkResult {
+                extractorSemaphore.withPermit {
+                    runInterruptible(Dispatchers.IO) { fetchItems(query, musicOnly) }
+                }
+            }.orEmpty()
+            val match = items.firstOrNull {
+                TrackMatcher.isMatch(seed.title, it.name.orEmpty(), seed.artist, it.uploaderName.orEmpty()) &&
+                    TrackMatcher.durationMatches(seed.durationSeconds, it.duration.toInt())
+            }?.videoId()
+            if (match != null) return match
+        }
+        return null
+    }
+
+    private suspend fun openMix(video: String): Mix? {
+        // Music radio first (the same station kind SimpMusic requests), general Mix as fallback.
+        for (prefix in listOf("RDAMVM", "RD")) {
+            val mix = networkResult {
+                val extractor = ServiceList.YouTube.getPlaylistExtractor(
+                    "https://www.youtube.com/watch?v=$video&list=$prefix$video",
+                )
+                val page = extractorSemaphore.withPermit {
+                    runInterruptible(Dispatchers.IO) {
+                        extractor.fetchPage()
+                        extractor.initialPage
+                    }
+                }
+                val tracks = page.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toTrack() }
+                if (tracks.isEmpty()) null else Mix(extractor, page.nextPage, System.currentTimeMillis(), tracks)
+            }
+            if (mix != null) return mix
+        }
+        return null
+    }
 
     override val source = TrackSource.INVIDIOUS
 

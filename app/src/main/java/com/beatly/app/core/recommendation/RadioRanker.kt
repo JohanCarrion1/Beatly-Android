@@ -7,6 +7,9 @@ import com.beatly.app.core.domain.util.TrackNoise
 
 /** Where a recommendation candidate came from; [weight] is its starting score. */
 enum class Pool(val weight: Double) {
+    /** Song-level radio from the audio service, retaining the provider's order. */
+    SONG_RADIO(2.0),
+
     /** The catalogue's own radio for the artist being listened to. */
     RADIO(1.5),
 

@@ -14,7 +14,7 @@ val playerModule = module {
     single { com.beatly.app.core.player.AudioCache(androidContext(), get()) }
     single { com.beatly.app.core.player.TrackRegistry() }
     single<TasteStore> { DataStoreTasteStore(get()) }
-    single { RecommendationEngine(get(), get()) }
+    single { RecommendationEngine(get(), get(), songRadio = get<com.beatly.app.core.data.source.NewPipeSource>()) }
     single { PlayerConnection(androidContext(), get(), get()) }
     viewModel { PlayerViewModel(get(), get(), get(), get()) }
     viewModel { TrackMenuViewModel(get(), get(), get(), get()) }

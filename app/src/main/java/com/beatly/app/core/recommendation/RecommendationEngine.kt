@@ -6,6 +6,7 @@ import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.CatalogRepository
 import com.beatly.app.core.domain.util.ArtistFilter
 import com.beatly.app.core.domain.util.TrackMatcher
+import com.beatly.app.core.domain.util.networkResult
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -15,6 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
 
@@ -25,15 +27,15 @@ interface TasteStore {
 }
 
 /**
- * Spotify-style "radio". It finds who sounds like what is playing (related artists, two steps deep,
- * see [ArtistGraph]), gathers their hits and the catalogue's artist radio, and lets [RadioRanker]
- * pick. The listener's taste only reorders those songs; it never brings in unrelated ones.
+ * Combines recording-level radio with related artists (two steps deep, see [ArtistGraph])
+ * and catalogue artist radio. [RadioRanker] applies local taste, exclusions and diversity.
  */
 class RecommendationEngine(
     private val catalog: CatalogRepository,
     private val taste: TasteStore,
     private val clock: () -> Long = System::currentTimeMillis,
     private val random: Random = Random.Default,
+    private val songRadio: SongRadioSource = SongRadioSource { _, _ -> emptyList() },
 ) {
     private val seedCache = ConcurrentHashMap<String, Track>()
     private val genreCache = ConcurrentHashMap<String, List<Genre>>()
@@ -115,6 +117,14 @@ class RecommendationEngine(
             ranked.drop(CLOSE_ARTISTS).take(WIDER_POOL).shuffled(random).take(EXTRA_ARTISTS)
 
         val candidates = coroutineScope {
+            val songSuggestions = async {
+                (if (fast) emptyList() else withTimeoutOrNull(12_000L) {
+                    networkResult { songRadio.recommendations(current, (exclude + seeds).map { it.id }.toSet()) }
+                }.orEmpty()).mapIndexed { index, track ->
+                    Candidate(track, Pool.SONG_RADIO, index, similarity = 0.8)
+                }
+            }
+
             val radio = async {
                 parallel(stations.filter { it.artistId != null }) { station ->
                     limited { catalog.artistRadio(station.artistId!!) }.mapIndexed { index, track ->
@@ -134,7 +144,7 @@ class RecommendationEngine(
                 seed.artistId?.let { top(it) }.orEmpty().take(HITS_PER_ARTIST)
                     .mapIndexed { index, track -> Candidate(track, Pool.SAME_ARTIST, index, similarity = 1.0) }
             }
-            merge(radio.await() + similar.await() + sameArtist.await())
+            merge(songSuggestions.await() + radio.await() + similar.await() + sameArtist.await())
         }.toMutableList()
 
         // Nobody is known to sound alike: the chart of the same genre is the closest thing left.

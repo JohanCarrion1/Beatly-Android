@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.21** (código Android **22**), preparada sobre la rama
+La versión actual es **1.1.22** (código Android **23**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,14 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.22
+
+- La radio añade recomendaciones del Mix de la canción que escuchas, además del grafo de artistas y tus gustos locales.
+- Conserva la continuación de cada estación para buscar más canciones y mantiene los filtros de duplicados y contenido no musical.
+- Si el servicio falla o tarda demasiado, conserva la alternativa del catálogo. La tanda rápida sigue sin esperar al Mix.
+- Revisión de la arquitectura de radio de SimpMusic documentada en `SIMPMUSIC_REVIEW.md`; integración independiente mediante NewPipe.
+- Conserva el paquete y certificado de firma de las versiones anteriores.
 
 ## 1.1.21
 

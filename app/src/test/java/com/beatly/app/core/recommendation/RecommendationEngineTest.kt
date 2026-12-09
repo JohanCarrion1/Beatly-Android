@@ -39,13 +39,55 @@ class RecommendationEngineTest {
         }
     } as CatalogRepository
 
-    private fun engine(neighbours: Map<String, List<String>>, profile: TasteProfile = TasteProfile()): RecommendationEngine {
+    private fun engine(neighbours: Map<String, List<String>>, profile: TasteProfile = TasteProfile(), radio: SongRadioSource = SongRadioSource { _, _ -> emptyList() }): RecommendationEngine {
         val state = MutableStateFlow(profile)
         val store = object : TasteStore {
             override val profile = state
             override suspend fun update(change: (TasteProfile) -> TasteProfile) { state.value = change(state.value) }
         }
-        return RecommendationEngine(catalog(neighbours), store, clock = { 1_000L })
+        return RecommendationEngine(catalog(neighbours), store, clock = { 1_000L }, songRadio = radio)
+    }
+
+    @Test fun recordingRadioAddsSongsBeyondArtistChartsAndReceivesExclusions() = runBlocking {
+        val seed = song(50, "Morat")
+        val heard = song(42, "Reik")
+        var seen = emptySet<String>()
+        val radio = SongRadioSource { actual, excluded ->
+            assertEquals(seed.id, actual.id)
+            seen = excluded
+            listOf(heard, song(901, "New Similar Artist"), seed.copy(id = "youtube:duplicate"))
+        }
+        val result = engine(related, radio = radio).recommend(listOf(seed), listOf(heard), count = 10)
+        assertTrue(seed.id in seen && heard.id in seen)
+        assertTrue(result.any { it.id == "deezer:901" })
+        assertFalse(result.any { it.id == heard.id || it.title == seed.title })
+    }
+
+    @Test fun stalledRadioIsCancelledAndDoesNotPreventCatalogueResults() = kotlinx.coroutines.test.runTest {
+        var cancelled = false
+        val radio = SongRadioSource { _, _ ->
+            try { kotlinx.coroutines.awaitCancellation() } finally { cancelled = true }
+        }
+        val result = engine(related, radio = radio).recommend(listOf(song(50, "Morat")), emptyList())
+        assertTrue(cancelled)
+        assertTrue(result.isNotEmpty())
+    }
+
+    @Test fun quickBatchDoesNotWaitForSongRadio() = runBlocking {
+        var requested = false
+        val radio = SongRadioSource { _, _ -> requested = true; emptyList() }
+        val result = engine(related, radio = radio).recommend(
+            listOf(song(50, "Morat")), emptyList(), fast = true,
+        )
+        assertFalse(requested)
+        assertTrue(result.isNotEmpty())
+    }
+
+    @Test fun failedSongRadioKeepsTheCatalogueFallback() = runBlocking {
+        val radio = SongRadioSource { _, _ -> throw java.io.IOException("offline") }
+        val result = engine(related, radio = radio).recommend(listOf(song(50, "Morat")), emptyList())
+        assertTrue(result.isNotEmpty())
+        assertTrue(result.all { it.artist in setOf("Morat", "Reik", "Leo Rizzi") })
     }
 
     @Test fun afterASongOnlySimilarArtistsFollow() = runBlocking {
