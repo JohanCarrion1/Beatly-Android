@@ -21,8 +21,6 @@ class SettingsViewModel(
     private val userPreferences: UserPreferences,
 ) : ViewModel() {
 
-    val email: StateFlow<String?> = sessionManager.email
-
     val downloadCount: StateFlow<Int> = downloadRepository.observeDownloads()
         .map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0)
@@ -50,9 +48,7 @@ class SettingsViewModel(
         viewModelScope.launch { userPreferences.setJamendoClientId(value) }
     }
 
-    fun logOut() {
-        viewModelScope.launch { sessionManager.logOut() }
-    }
+    fun lock() = sessionManager.lock()
 
     fun clearDownloads() = downloadManager.clearAll()
 

@@ -21,15 +21,9 @@ class UserPreferences(
 
     val email: Flow<String?> = dataStore.data.map { it[KEY_EMAIL] }
 
-    /** Display name for the signed-in account (Google sessions only; email logins derive it). */
     val displayName: Flow<String?> = dataStore.data.map { it[KEY_DISPLAY_NAME] }
 
-    /** Profile picture URL for the signed-in account, when the provider supplies one. */
     val photoUrl: Flow<String?> = dataStore.data.map { it[KEY_PHOTO_URL] }
-
-    val authProvider: Flow<String?> = dataStore.data.map { it[KEY_AUTH_PROVIDER] }
-
-    val isLoggedIn: Flow<Boolean> = dataStore.data.map { it[KEY_LOGGED_IN] ?: false }
 
     val shuffleEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_SHUFFLE] ?: false }
 
@@ -71,40 +65,6 @@ class UserPreferences(
     suspend fun invidiousInstancesSnapshot(): String = invidiousInstances.first()
 
     suspend fun jamendoClientIdSnapshot(): String = jamendoClientId.first()
-
-    suspend fun setSession(email: String) {
-        dataStore.edit {
-            it[KEY_EMAIL] = email
-            it[KEY_LOGGED_IN] = true
-            it.remove(KEY_DISPLAY_NAME)
-            it.remove(KEY_PHOTO_URL)
-            it[KEY_AUTH_PROVIDER] = PROVIDER_PASSWORD
-        }
-    }
-
-    /**
-     * Stores a simulated Google session: the display name and picture come straight from the chosen
-     * account so the whole app (drawer, home avatar) can render them without any OAuth round-trip.
-     */
-    suspend fun setGoogleSession(displayName: String, email: String, photoUrl: String?) {
-        dataStore.edit {
-            it[KEY_EMAIL] = email
-            it[KEY_LOGGED_IN] = true
-            it[KEY_DISPLAY_NAME] = displayName
-            if (photoUrl.isNullOrBlank()) it.remove(KEY_PHOTO_URL) else it[KEY_PHOTO_URL] = photoUrl
-            it[KEY_AUTH_PROVIDER] = PROVIDER_GOOGLE
-        }
-    }
-
-    suspend fun clearSession() {
-        dataStore.edit {
-            it.remove(KEY_EMAIL)
-            it.remove(KEY_DISPLAY_NAME)
-            it.remove(KEY_PHOTO_URL)
-            it.remove(KEY_AUTH_PROVIDER)
-            it[KEY_LOGGED_IN] = false
-        }
-    }
 
     suspend fun setShuffle(enabled: Boolean) {
         dataStore.edit { it[KEY_SHUFFLE] = enabled }
@@ -158,10 +118,8 @@ class UserPreferences(
 
     private companion object {
         val KEY_EMAIL = stringPreferencesKey("auth_email")
-        val KEY_LOGGED_IN = booleanPreferencesKey("auth_logged_in")
         val KEY_DISPLAY_NAME = stringPreferencesKey("auth_display_name")
         val KEY_PHOTO_URL = stringPreferencesKey("auth_photo_url")
-        val KEY_AUTH_PROVIDER = stringPreferencesKey("auth_provider")
         val KEY_SHUFFLE = booleanPreferencesKey("player_shuffle")
         val KEY_REPEAT = intPreferencesKey("player_repeat")
         val KEY_LAST_QUEUE = stringPreferencesKey("player_last_queue")
@@ -173,7 +131,5 @@ class UserPreferences(
         val KEY_INVIDIOUS_INSTANCES = stringPreferencesKey("source_invidious_instances")
         val KEY_JAMENDO_CLIENT_ID = stringPreferencesKey("source_jamendo_client_id")
         const val MAX_RECENT = 12
-        const val PROVIDER_PASSWORD = "password"
-        const val PROVIDER_GOOGLE = "google"
     }
 }

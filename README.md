@@ -4,14 +4,14 @@ Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir músi
 
 ## Funcionalidades
 
-- **Autenticación local**: inicio de sesión obligatorio, validado contra credenciales de `.env`; sesión persistida con DataStore.
+- **Bloqueo local** con el PIN, patrón o contraseña de Android. Beatly pide desbloquearse al iniciar un nuevo proceso. Para volver a bloquearlo durante el uso, toca **Bloquear Beatly** en Ajustes.
 - **Inicio (Descubrir)**: recomendaciones con "Reproducir todo".
 - **Búsqueda unificada**: resultados combinados de Pixabay y Uppbeat, sin exponer la fuente, con paginación infinita y debounce.
 - **Reproductor (Media3/ExoPlayer)**: servicio en primer plano, notificación de medios, mini-reproductor, pantalla completa, aleatorio, repetición y cola de reproducción visible (saltar/eliminar pistas).
 - **Persistencia de reproducción**: aleatorio, repetición y última cola se restauran al abrir la app (reanuda en pausa).
 - **Biblioteca**: pestañas de Me gusta, Playlists (crear/eliminar, detalle con añadir/quitar pistas) y Descargados.
 - **Descargas**: a almacenamiento privado interno o externo; reproducción offline mediante `localUri`; progreso, cancelación y borrado.
-- **Ajustes**: cuenta (cerrar sesión), almacenamiento (borrar descargas) y "Acerca de".
+- **Ajustes**: bloqueo de la app, almacenamiento (borrar descargas) y "Acerca de".
 
 ## Stack
 

@@ -17,7 +17,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,7 +50,6 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = koinViewModel(),
 ) {
-    val email by viewModel.email.collectAsStateWithLifecycle()
     val downloadCount by viewModel.downloadCount.collectAsStateWithLifecycle()
     val enabledSources by viewModel.enabledSources.collectAsStateWithLifecycle()
     val invidiousInstances by viewModel.invidiousInstances.collectAsStateWithLifecycle()
@@ -82,25 +81,19 @@ fun SettingsScreen(
         )
 
         SectionHeader(
-            title = "Cuenta",
+            title = "Seguridad",
             modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
         )
-        Text(
-            text = email ?: "Sesión activa",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = Dimens.SpaceMd),
-        )
         TextButton(
-            onClick = viewModel::logOut,
+            onClick = viewModel::lock,
             modifier = Modifier.padding(horizontal = Dimens.SpaceSm),
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.Logout,
+                imageVector = Icons.Outlined.Lock,
                 contentDescription = null,
                 tint = Primary,
             )
-            Text(text = "Cerrar sesión", color = Primary)
+            Text(text = "Bloquear Beatly", color = Primary)
         }
 
         SettingsDivider()
