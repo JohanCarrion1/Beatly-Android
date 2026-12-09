@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      direct_download:
+        description: 'Publicar también el APK directo para celulares (sin ZIP)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -63,8 +69,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       # El espacio de artefactos de la cuenta se agota; Releases no cuenta para esa cuota.
-      - name: Publicar en Releases si Actions no tiene espacio
-        if: steps.artefacto.outcome == 'failure'
+      - name: APK directo si se solicita o Actions no tiene espacio
+        if: steps.artefacto.outcome == 'failure' || (github.event_name == 'workflow_dispatch' && inputs.direct_download)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
