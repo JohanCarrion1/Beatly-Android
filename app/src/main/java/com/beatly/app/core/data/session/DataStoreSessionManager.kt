@@ -3,17 +3,20 @@ package com.beatly.app.core.data.session
 import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.domain.session.SessionManager
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 
 class DataStoreSessionManager(
-    private val userPreferences: UserPreferences,
+    userPreferences: UserPreferences,
     scope: CoroutineScope,
 ) : SessionManager {
 
-    override val isLoggedIn: StateFlow<Boolean> =
-        userPreferences.isLoggedIn.stateIn(scope, SharingStarted.Eagerly, false)
+    // Start locked on process start. Saved profile preferences do not grant access.
+    private val unlocked = MutableStateFlow(false)
+    override val isUnlocked: StateFlow<Boolean> = unlocked.asStateFlow()
 
     override val email: StateFlow<String?> =
         userPreferences.email.stateIn(scope, SharingStarted.Eagerly, null)
@@ -24,15 +27,11 @@ class DataStoreSessionManager(
     override val photoUrl: StateFlow<String?> =
         userPreferences.photoUrl.stateIn(scope, SharingStarted.Eagerly, null)
 
-    override suspend fun logIn(email: String) {
-        userPreferences.setSession(email)
+    override fun unlock() {
+        unlocked.value = true
     }
 
-    override suspend fun logInWithGoogle(displayName: String, email: String, photoUrl: String?) {
-        userPreferences.setGoogleSession(displayName, email, photoUrl)
-    }
-
-    override suspend fun logOut() {
-        userPreferences.clearSession()
+    override fun lock() {
+        unlocked.value = false
     }
 }

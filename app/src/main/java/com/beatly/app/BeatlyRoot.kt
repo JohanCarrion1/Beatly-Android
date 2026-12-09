@@ -11,18 +11,11 @@ import org.koin.androidx.compose.koinViewModel
 @Composable
 fun BeatlyRoot() {
     val authViewModel: AuthViewModel = koinViewModel()
-    val isLoggedIn by authViewModel.isLoggedIn.collectAsStateWithLifecycle()
-    val uiState by authViewModel.uiState.collectAsStateWithLifecycle()
+    val isUnlocked by authViewModel.isUnlocked.collectAsStateWithLifecycle()
 
-    if (isLoggedIn) {
+    if (isUnlocked) {
         MainScreen()
     } else {
-        LoginScreen(
-            state = uiState,
-            onEmailChange = authViewModel::onEmailChange,
-            onPasswordChange = authViewModel::onPasswordChange,
-            onLogin = authViewModel::login,
-            onGoogleLogin = authViewModel::loginWithGoogle,
-        )
+        LoginScreen(onUnlocked = authViewModel::unlock)
     }
 }

@@ -23,8 +23,4 @@ class ProfileViewModel(
         if (clean.isBlank()) return
         viewModelScope.launch { playlistRepository.createPlaylist(clean) }
     }
-
-    fun logOut() {
-        viewModelScope.launch { sessionManager.logOut() }
-    }
 }

@@ -48,8 +48,6 @@ android {
             "UPPBEAT_SEARCH_PATH",
             "\"${envValue("UPPBEAT_SEARCH_PATH", "search")}\""
         )
-        buildConfigField("String", "AUTH_DEFAULT_EMAIL", "\"${envValue("AUTH_DEFAULT_EMAIL")}\"")
-        buildConfigField("String", "AUTH_DEFAULT_PASSWORD", "\"${envValue("AUTH_DEFAULT_PASSWORD")}\"")
         buildConfigField(
             "String",
             "JAMENDO_CLIENT_ID",
