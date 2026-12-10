@@ -2,10 +2,13 @@ package com.beatly.app.feature.player.presentation
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -13,6 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.filled.*
@@ -21,7 +26,10 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -32,6 +40,7 @@ import com.beatly.app.core.data.download.TrackDownloadUi
 import com.beatly.app.core.designsystem.*
 import com.beatly.app.core.designsystem.component.*
 import com.beatly.app.core.domain.model.DownloadType
+import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.player.PlayerUiState
 import com.beatly.app.core.player.RepeatMode
 import com.beatly.app.core.player.SleepTimerState
@@ -58,8 +67,8 @@ fun PlayerScreen(
     onToggleLike: () -> Unit = {},
     onDownload: (DownloadType) -> Unit = {},
     onCancelDownload: () -> Unit = {},
-    onRemoveDownload: () -> Unit = {},
     onStartRadio: () -> Unit = {},
+    onAddToPlaylist: (Track) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dominant = rememberDominantColor(state.artworkUrl)
@@ -79,7 +88,9 @@ fun PlayerScreen(
         } finally { lyricsLoading = false }
     }
     val active = lyrics?.activeIndex(state.positionMs) ?: -1
-    val surface = (dominant ?: SurfaceVariant).copy(alpha = 0.75f)
+    val tint = lerp(dominant ?: Secondary, Secondary, 0.36f)
+    val topColor = lerp(Background, tint, 0.30f)
+    val controlColor = lerp(Surface, tint, 0.12f)
     val openMenu = LocalTrackMenu.current
     // While dragging, the bar follows the finger and seeks once on release.
     var dragged by remember(state.mediaId) { mutableStateOf<Float?>(null) }
@@ -88,130 +99,192 @@ fun PlayerScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Background)
-            .background(Brush.verticalGradient(listOf(surface, Background)))
+            .background(Brush.verticalGradient(0f to topColor, 0.55f to Surface, 1f to Background))
+            .background(Brush.radialGradient(listOf(tint.copy(alpha = 0.19f), Color.Transparent)))
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Filled.KeyboardArrowDown, "Cerrar", Modifier.size(32.dp), tint = Color.White)
+            FilledTonalIconButton(onClick = onBack, colors = playerButtonColors()) {
+                Icon(Icons.Filled.KeyboardArrowDown, "Cerrar", Modifier.size(28.dp))
             }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(
-                    state.source?.let { "REPRODUCIENDO DESDE ${it.kind.uppercase()}" } ?: "REPRODUCIENDO",
-                    style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f),
+                    state.source?.kind ?: "En reproducción",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(state.source?.name ?: state.currentTrack?.album ?: "Tu música", style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
+                Text(
+                    state.source?.name ?: state.currentTrack?.album.orEmpty(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = OnBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            IconButton(
+            FilledTonalIconButton(
                 onClick = { showSleepTimer = true },
                 enabled = state.hasCurrent || sleepTimer != SleepTimerState.Off,
+                colors = playerButtonColors(if (sleepTimer == SleepTimerState.Off) Secondary else Primary),
             ) {
-                Icon(
-                    Icons.Outlined.Bedtime,
-                    "Temporizador de apagado",
-                    tint = if (sleepTimer == SleepTimerState.Off) Color.White else Primary,
-                )
+                Icon(Icons.Outlined.Bedtime, "Temporizador de apagado")
             }
             IconButton(onClick = { state.currentTrack?.let(openMenu) }, enabled = state.currentTrack != null) {
-                Icon(Icons.Filled.MoreVert, "Más opciones", tint = Color.White)
+                Icon(Icons.Filled.MoreVert, "Más opciones", tint = OnSurfaceVariant)
             }
         }
 
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val artworkSize = minOf(maxWidth - 48.dp, maxHeight * 0.48f)
+            val artworkSize = minOf(maxWidth - 36.dp, (maxHeight * 0.47f).coerceIn(150.dp, 340.dp))
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    // Small screens scroll instead of squeezing the controls.
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(min = maxHeight)
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.SpaceEvenly,
+                modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 520.dp)
+                    .fillMaxSize().verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                ArtworkImage(state.artworkUrl, state.title, Modifier.size(artworkSize), cornerRadius = 8.dp)
+                val coverShape = RoundedCornerShape(26.dp)
+                Box(
+                    Modifier.size(artworkSize).shadow(18.dp, coverShape)
+                        .border(1.dp, Brush.linearGradient(listOf(Secondary, tint.copy(alpha = 0.42f), Mint)), coverShape)
+                        .padding(2.dp),
+                ) {
+                    ArtworkImage(state.artworkUrl, state.title, Modifier.fillMaxSize(), cornerRadius = 24.dp)
+                }
 
                 Column(Modifier.fillMaxWidth()) {
-                    Text(state.title ?: "Sin reproducción", style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1,
-                        modifier = Modifier.basicMarquee())
-                    Text(state.artist.orEmpty(), style = MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val line = lyrics?.lines?.getOrNull(active)?.text.orEmpty()
-                    if (!lyrics?.lines.isNullOrEmpty()) {
-                        Text(line.ifBlank { "♪" }, style = MaterialTheme.typography.bodyLarge, color = Color.White,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 8.dp).clickable { showLyrics = true })
-                    }
-                }
-
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PillButton(if (isLiked) "Te gusta" else "Me gusta", onToggleLike,
-                        icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, filled = isLiked)
-                    when (downloadState) {
-                        is TrackDownloadUi.Downloading -> PillButton(
-                            "${(downloadState.progress * 100).toInt()} %", onCancelDownload, icon = Icons.Filled.Close)
-                        TrackDownloadUi.Downloaded -> PillButton("Descargada", onRemoveDownload, icon = Icons.Filled.DownloadDone)
-                        else -> PillButton("Descargar", { showDownloadDialog = true }, icon = Icons.Filled.Download)
-                    }
-                    PillButton("Radio", onStartRadio, icon = Icons.Filled.Radio)
-                    PillButton("Compartir", {
-                        val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(android.content.Intent.EXTRA_TEXT, "${state.title.orEmpty()} — ${state.artist.orEmpty()}")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                state.title ?: "Sin reproducción",
+                                style = MaterialTheme.typography.headlineLarge,
+                                color = OnBackground, maxLines = 1, modifier = Modifier.basicMarquee(),
+                            )
+                            Text(
+                                state.artist.orEmpty(), style = MaterialTheme.typography.titleMedium,
+                                color = Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        context.startActivity(android.content.Intent.createChooser(share, "Compartir canción"))
-                    }, icon = Icons.Filled.Share)
-                }
-
-                Column {
-                    Slider(
-                        value = dragged ?: played,
-                        onValueChange = { dragged = it },
-                        onValueChangeFinished = {
-                            dragged?.let(onSeek)
-                            dragged = null
-                        },
-                        enabled = state.hasCurrent,
-                        thumb = { Box(Modifier.padding(top = 4.dp).size(12.dp).background(Color.White, CircleShape)) },
-                        track = { slider ->
-                            Box(Modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.25f))) {
-                                Box(Modifier.fillMaxWidth(slider.value.coerceIn(0f, 1f)).height(3.dp).background(Color.White))
+                        state.currentTrack?.let { track ->
+                            FilledTonalIconButton(onClick = { onAddToPlaylist(track) }, colors = playerButtonColors(Mint)) {
+                                Icon(Icons.AutoMirrored.Filled.PlaylistAdd, "Añadir a playlist")
                             }
-                        },
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        val shown = dragged?.let { (it * state.durationMs).toLong() } ?: state.positionMs
-                        Text(formatDurationMs(shown), color = Color.White.copy(alpha = 0.7f),
-                            style = MaterialTheme.typography.labelMedium)
-                        Text(formatDurationMs(state.durationMs), color = Color.White.copy(alpha = 0.7f),
-                            style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                    lyrics?.lines?.getOrNull(active)?.text?.takeIf { it.isNotBlank() }?.let { line ->
+                        Text(
+                            line, style = MaterialTheme.typography.bodyMedium, color = OnSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp).clickable { showLyrics = true },
+                        )
                     }
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onShuffleToggle) { Icon(Icons.Filled.Shuffle, "Aleatorio", tint = if (state.shuffleEnabled) Primary else Color.White) }
-                    IconButton(onClick = onPrevious, enabled = state.hasPrevious) { Icon(Icons.Filled.SkipPrevious, "Anterior", Modifier.size(36.dp)) }
-                    CircleButton(if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        if (state.isPlaying) "Pausar" else "Reproducir", onPlayPause, size = 72.dp, filled = true)
-                    IconButton(onClick = onNext, enabled = state.hasNext) { Icon(Icons.Filled.SkipNext, "Siguiente", Modifier.size(36.dp)) }
-                    IconButton(onClick = onRepeatToggle) { Icon(if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                        "Repetir", tint = if (state.repeatMode == RepeatMode.OFF) Color.White else Primary) }
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = controlColor,
+                    shape = RoundedCornerShape(22.dp),
+                    border = BorderStroke(1.dp, Divider),
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Slider(
+                            value = dragged ?: played,
+                            onValueChange = { dragged = it },
+                            onValueChangeFinished = {
+                                dragged?.let(onSeek)
+                                dragged = null
+                            },
+                            enabled = state.hasCurrent && state.durationMs > 0L,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Primary,
+                                activeTrackColor = Primary,
+                                inactiveTrackColor = Overlay,
+                            ),
+                            modifier = Modifier.height(32.dp),
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            val shown = dragged?.let { (it * state.durationMs).toLong() } ?: state.positionMs
+                            Text(formatDurationMs(shown), color = OnSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                            Text(formatDurationMs(state.durationMs), color = OnSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                        }
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = onShuffleToggle) {
+                                Icon(Icons.Filled.Shuffle, "Aleatorio", tint = if (state.shuffleEnabled) Primary else Secondary)
+                            }
+                            IconButton(onClick = onPrevious, enabled = state.hasPrevious) {
+                                Icon(Icons.Filled.SkipPrevious, "Anterior", Modifier.size(32.dp))
+                            }
+                            FilledIconButton(
+                                onClick = onPlayPause, enabled = state.hasCurrent, modifier = Modifier.size(64.dp),
+                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Primary, contentColor = OnPrimary),
+                            ) {
+                                if (state.isBuffering) {
+                                    CircularProgressIndicator(Modifier.size(28.dp), color = OnPrimary, strokeWidth = 2.dp)
+                                } else {
+                                    Icon(
+                                        if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                        if (state.isPlaying) "Pausar" else "Reproducir", Modifier.size(37.dp),
+                                    )
+                                }
+                            }
+                            IconButton(onClick = onNext, enabled = state.hasNext) {
+                                Icon(Icons.Filled.SkipNext, "Siguiente", Modifier.size(32.dp))
+                            }
+                            IconButton(onClick = onRepeatToggle) {
+                                Icon(
+                                    if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                                    "Repetir", tint = if (state.repeatMode == RepeatMode.OFF) Secondary else Primary,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (state.hasCurrent) {
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        PillButton(
+                            if (isLiked) "Te gusta" else "Me gusta", onToggleLike,
+                            icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, filled = isLiked,
+                        )
+                        when (downloadState) {
+                            is TrackDownloadUi.Downloading -> PillButton(
+                                "${(downloadState.progress * 100).toInt()} %", onCancelDownload, icon = Icons.Filled.Close,
+                            )
+                            TrackDownloadUi.Downloaded -> PillButton(
+                                "Descargada", { state.currentTrack?.let(openMenu) }, icon = Icons.Filled.DownloadDone,
+                            )
+                            else -> PillButton("Descargar", { showDownloadDialog = true }, icon = Icons.Filled.Download)
+                        }
+                        PillButton("Radio", onStartRadio, icon = Icons.Filled.Radio)
+                        PillButton("Compartir", {
+                            val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_TEXT, "${state.title.orEmpty()} — ${state.artist.orEmpty()}")
+                            }
+                            context.startActivity(android.content.Intent.createChooser(share, "Compartir canción"))
+                        }, icon = Icons.Filled.Share)
+                    }
                 }
             }
         }
 
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            PlayerTab("A CONTINUACIÓN", onQueueClick, state.queue.isNotEmpty(), Modifier.weight(1f))
-            PlayerTab("LETRA", { showLyrics = true }, state.hasCurrent, Modifier.weight(1f))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            PlayerTab("Cola", Icons.AutoMirrored.Filled.QueueMusic, onQueueClick, state.queue.isNotEmpty(), Modifier.weight(1f))
+            PlayerTab("Letra", Icons.Filled.Lyrics, { showLyrics = true }, state.hasCurrent, Modifier.weight(1f))
         }
     }
 
@@ -280,9 +353,26 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun PlayerTab(label: String, onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = modifier) {
-        Text(label, style = MaterialTheme.typography.labelLarge,
-            color = Color.White.copy(alpha = if (enabled) 0.85f else 0.35f))
+private fun playerButtonColors(accent: Color = Secondary): IconButtonColors =
+    IconButtonDefaults.filledTonalIconButtonColors(
+        containerColor = accent.copy(alpha = 0.15f),
+        contentColor = accent,
+    )
+
+@Composable
+private fun PlayerTab(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick, enabled = enabled, modifier = modifier,
+        border = BorderStroke(1.dp, Divider),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Mint),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(label, modifier = Modifier.padding(start = 8.dp))
     }
 }

@@ -25,6 +25,8 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.LibraryMusic
+import com.beatly.app.core.designsystem.Secondary
+import com.beatly.app.core.designsystem.component.MusicSectionBanner
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,13 +80,7 @@ fun LibraryScreen(
 
     Box(modifier = modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
         Column(Modifier.fillMaxSize()) {
-            Text(
-                text = "Biblioteca",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
-                modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = 12.dp),
-            )
+            MusicSectionBanner("Biblioteca", Icons.Outlined.LibraryMusic, Secondary)
             ChipRow(
                 options = tabs.map { it.title },
                 selected = tabs[selectedTab].title,

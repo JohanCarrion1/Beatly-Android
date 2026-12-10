@@ -20,6 +20,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Search
+import com.beatly.app.core.designsystem.Mint
+import com.beatly.app.core.designsystem.component.MusicSectionBanner
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -97,6 +99,7 @@ fun SearchScreen(
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
+        MusicSectionBanner("Buscar", Icons.Outlined.Search, Mint)
         TextField(
             value = uiState.query,
             onValueChange = viewModel::onQueryChange,
@@ -121,10 +124,10 @@ fun SearchScreen(
                 unfocusedContainerColor = SurfaceVariant,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
-                cursorColor = Color.White,
+                cursorColor = Mint,
                 focusedTextColor = Color.White,
                 unfocusedTextColor = Color.White,
-                focusedLeadingIconColor = Color.White,
+                focusedLeadingIconColor = Mint,
                 unfocusedLeadingIconColor = OnSurfaceVariant,
                 focusedTrailingIconColor = Color.White,
                 unfocusedTrailingIconColor = OnSurfaceVariant,

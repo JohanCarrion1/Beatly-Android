@@ -3,6 +3,7 @@ package com.beatly.app.core.player
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.SystemClock
+import com.beatly.app.core.data.download.TrackCovers
 import com.beatly.app.core.data.preferences.RecentTrack
 import android.os.Bundle
 import androidx.media3.common.AudioAttributes
@@ -50,6 +51,8 @@ class PlaybackService : MediaSessionService() {
     private val musicRepository: MusicRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audioCache: AudioCache by inject()
+    private val trackCovers: TrackCovers by inject()
+    private var coverJob: Job? = null
     private val resolvedUrls get() = audioCache.resolvedUrls
     private var cacheJob: Job? = null
     private val failedUrls = mutableSetOf<String>()
@@ -116,6 +119,8 @@ class PlaybackService : MediaSessionService() {
 
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                 playbackGeneration++
+                coverJob?.cancel()
+                updateArtwork(player)
                 refreshJob?.cancel()
                 retryCounts.clear()
                 failedUrls.clear()
@@ -134,6 +139,10 @@ class PlaybackService : MediaSessionService() {
                         temporary.delete()
                     }
                 }
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying && coverJob?.isActive != true) updateArtwork(player)
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -210,6 +219,28 @@ class PlaybackService : MediaSessionService() {
                 likedIds = ids
                 refreshNotificationButtons()
             }
+        }
+    }
+
+    private fun updateArtwork(player: Player) {
+        val item = player.currentMediaItem ?: return
+        val track = currentTrack(player) ?: return
+        coverJob = scope.launch {
+            val saved = try {
+                trackCovers.saveIfMissing(track)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                android.util.Log.w("BeatlyArtwork", "No se pudo guardar la portada de ${track.id}", error)
+                null
+            } ?: return@launch
+            val current = player.currentMediaItem ?: return@launch
+            if (current.mediaId != item.mediaId || current.localConfiguration != item.localConfiguration) return@launch
+            val uri = saved.toUri()
+            if (current.mediaMetadata.artworkUri == uri && current.mediaMetadata.artworkData == null) return@launch
+            val metadata = current.mediaMetadata.buildUpon().setArtworkData(null, null).setArtworkUri(uri).build()
+            // A metadata-only update keeps the same media source and playback position.
+            player.replaceMediaItem(player.currentMediaItemIndex, current.buildUpon().setMediaMetadata(metadata).build())
         }
     }
 

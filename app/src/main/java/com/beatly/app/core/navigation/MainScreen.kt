@@ -108,6 +108,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
     }
 
     var menuTrack by remember { mutableStateOf<Track?>(null) }
+    var playlistTrack by remember { mutableStateOf<Track?>(null) }
     val openTrackMenu: (Track) -> Unit = remember { { track -> menuTrack = track } }
 
     CompositionLocalProvider(
@@ -278,7 +279,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
                     onToggleLike = playerViewModel::toggleLike,
                     onDownload = playerViewModel::download,
                     onCancelDownload = playerViewModel::cancelDownload,
-                    onRemoveDownload = playerViewModel::removeDownload,
+                    onAddToPlaylist = { playlistTrack = it },
                     onStartRadio = playerViewModel::startRadio,
                 )
             }
@@ -301,10 +302,14 @@ fun MainScreen(modifier: Modifier = Modifier) {
 
     }
 
-    menuTrack?.let { track ->
+    (playlistTrack ?: menuTrack)?.let { track ->
         TrackMenuSheet(
             track = track,
-            onDismiss = { menuTrack = null },
+            startInPlaylist = playlistTrack != null,
+            onDismiss = {
+                playlistTrack = null
+                menuTrack = null
+            },
             onOpenArtist = { navController.navigate(BeatlyDestinations.artist(it)) },
             onOpenAlbum = { navController.navigate(BeatlyDestinations.album(it)) },
         )

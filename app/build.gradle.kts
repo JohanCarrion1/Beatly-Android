@@ -148,7 +148,11 @@ ksp {
 }
 
 dependencies {
+    implementation("de.sciss:jump3r:1.0.5")
+
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     // NewPipe Extractor master uses java.nio APIs that do not exist on Android below API 33.

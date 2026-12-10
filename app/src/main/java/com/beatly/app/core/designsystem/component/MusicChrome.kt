@@ -33,9 +33,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.Overlay
+import com.beatly.app.core.designsystem.Primary
+import com.beatly.app.core.designsystem.OnPrimary
+import com.beatly.app.core.designsystem.Secondary
+import com.beatly.app.core.designsystem.Divider
 import com.beatly.app.core.designsystem.SurfaceVariant
 
-/** Horizontal filter chips: translucent, and solid white when selected. */
+/** Horizontal filter chips shared by Home, Search and Library. */
 @Composable
 fun ChipRow(
     options: List<String>,
@@ -52,22 +56,22 @@ fun ChipRow(
             val isSelected = option == selected
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (isSelected) Color.White else Overlay)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (isSelected) Primary else Overlay)
                     .clickable { onSelect(option) }
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
                 Text(
                     text = option,
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (isSelected) Color.Black else Color.White,
+                    color = if (isSelected) OnPrimary else Secondary,
                 )
             }
         }
     }
 }
 
-/** Rounded action: white when [filled], translucent otherwise. */
+/** Shared action button with a bright fill for its primary variant. */
 @Composable
 fun PillButton(
     text: String,
@@ -77,18 +81,18 @@ fun PillButton(
     filled: Boolean = false,
     outlined: Boolean = false,
 ) {
-    val content = if (filled) Color.Black else Color.White
+    val content = if (filled) OnPrimary else Color.White
     Surface(
         onClick = onClick,
         modifier = modifier,
         shape = RoundedCornerShape(Dimens.RadiusPill),
         color = when {
-            filled -> Color.White
+            filled -> Primary
             outlined -> Color.Transparent
             else -> Overlay
         },
         contentColor = content,
-        border = if (outlined) BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)) else null,
+        border = if (outlined) BorderStroke(1.dp, Divider) else null,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -117,8 +121,8 @@ fun CircleButton(
         onClick = onClick,
         modifier = modifier.size(size),
         shape = CircleShape,
-        color = if (filled) Color.White else Overlay,
-        contentColor = if (filled) Color.Black else Color.White,
+        color = if (filled) Primary else Overlay,
+        contentColor = if (filled) OnPrimary else Color.White,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = description, modifier = Modifier.size(size / 2))

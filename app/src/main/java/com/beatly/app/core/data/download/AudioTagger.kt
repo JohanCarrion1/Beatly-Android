@@ -60,20 +60,31 @@ object AudioTagger {
         else -> false
     }
 
+    /** Checks the MPEG layer after any ID3 tag; some AAC streams also carry ID3 metadata. */
+    fun isMp3(source: File): Boolean = RandomAccessFile(source, "r").use { input ->
+        input.seek(mp3AudioOffset(input))
+        val first = input.read()
+        val second = input.read()
+        val third = input.read()
+        val fourth = input.read()
+        first == 0xFF && second and 0xE0 == 0xE0 &&
+            second and 0x18 != 0x08 && second and 0x06 == 0x02 &&
+            third >= 0 && third and 0xF0 != 0xF0 && third and 0x0C != 0x0C && fourth >= 0
+    }
+
+    private fun mp3AudioOffset(input: RandomAccessFile): Long {
+        val header = ByteArray(10)
+        if (input.length() < header.size) return 0
+        input.readFully(header)
+        if (String(header, 0, 3, Charsets.US_ASCII) != "ID3") return 0
+        val footer = if (header[3].toInt() == 4 && header[5].toInt() and 0x10 != 0) 10 else 0
+        val end = 10L + syncsafe(header, 6) + footer
+        return if (end < input.length()) end else 0
+    }
+
     private fun tagMp3(source: File, destination: File, tags: AudioTags): Boolean {
         RandomAccessFile(source, "r").use { input ->
-            // Una etiqueta ID3 anterior se sustituye por la nueva.
-            var audioStart = 0L
-            val header = ByteArray(10)
-            if (input.length() > header.size) {
-                input.readFully(header)
-                if (String(header, 0, 3, Charsets.US_ASCII) == "ID3") {
-                    val footer = if (header[5].toInt() and 0x10 != 0) 10 else 0
-                    val end = 10L + syncsafe(header, 6) + footer
-                    if (end < input.length()) audioStart = end
-                }
-            }
-            input.seek(audioStart)
+            input.seek(mp3AudioOffset(input))
             destination.outputStream().use { output ->
                 output.write(id3(tags))
                 val buffer = ByteArray(64 * 1024)

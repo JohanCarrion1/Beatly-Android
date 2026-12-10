@@ -44,6 +44,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.beatly.app.R
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.Primary
+import com.beatly.app.core.designsystem.Secondary
+import com.beatly.app.core.designsystem.Mint
 import com.beatly.app.core.designsystem.component.ChipRow
 import com.beatly.app.core.designsystem.component.EmptyState
 import com.beatly.app.core.designsystem.component.PillButton
@@ -105,7 +107,7 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .height(360.dp)
                 .graphicsLayer { alpha = ambientAlpha }
-                .background(Brush.verticalGradient(listOf(ambient.copy(alpha = 0.42f), Color.Transparent))),
+                .background(Brush.verticalGradient(listOf(ambient.copy(alpha = 0.34f), Secondary.copy(alpha = 0.11f), Color.Transparent))),
         )
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
             HomeHeader(userName, photoUrl, onOpenSearch, onOpenProfile)
@@ -189,13 +191,13 @@ private fun HomeHeader(
         )
         Text(
             text = "Beatly",
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.ExtraBold,
             color = Color.White,
             modifier = Modifier.padding(start = Dimens.SpaceSm).weight(1f),
         )
         IconButton(onClick = onOpenSearch) {
-            Icon(Icons.Outlined.Search, contentDescription = "Buscar", tint = Color.White)
+            Icon(Icons.Outlined.Search, contentDescription = "Buscar", tint = Mint)
         }
         UserAvatar(name = userName, photoUrl = photoUrl, onClick = onOpenProfile)
     }
@@ -288,16 +290,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeFeed(
         val entries = listOf(
             LibraryEntry(
                 "Tus me gusta", "${likedTracks.size} canciones", Icons.Filled.Favorite,
-                listOf(Color(0xFF1DB954), Color(0xFF0B3D2E)), onOpenLikes,
+                listOf(Color(0xFF226D53), Color(0xFF224460)), onOpenLikes,
             ),
             LibraryEntry(
                 "Descargas", "Sin conexión", Icons.Filled.Download,
-                listOf(Color(0xFF3D5AFE), Color(0xFF1A237E)), onOpenDownloads,
+                listOf(Color(0xFF6553CA), Color(0xFF37408E)), onOpenDownloads,
             ),
         ) + playlists.take(10).map { playlist ->
             LibraryEntry(
                 playlist.name, "Tu playlist", Icons.AutoMirrored.Filled.PlaylistPlay,
-                listOf(Color(0xFF5E5E5E), Color(0xFF212121)),
+                listOf(Color(0xFF8845A2), Color(0xFF4B3A7B)),
             ) { onPlaylistClick(playlist.id) }
         }
         LibraryShelf(entries)

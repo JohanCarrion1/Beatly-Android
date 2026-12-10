@@ -22,14 +22,13 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,28 +48,31 @@ import com.beatly.app.core.data.download.TrackDownloadUi
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.Divider
 import com.beatly.app.core.designsystem.OnSurfaceVariant
-import com.beatly.app.core.designsystem.SurfaceVariant
 import com.beatly.app.core.designsystem.component.AddToPlaylistSheet
 import com.beatly.app.core.designsystem.component.ArtworkImage
+import com.beatly.app.core.designsystem.component.BeatlySheet
 import com.beatly.app.core.designsystem.component.DownloadTypeDialog
+import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.domain.model.Track
 import org.koin.androidx.compose.koinViewModel
 
 private enum class MenuStep { OPTIONS, PLAYLIST, DOWNLOAD }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrackMenuSheet(
     track: Track,
     onDismiss: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
+    startInPlaylist: Boolean = false,
     viewModel: TrackMenuViewModel = koinViewModel(),
 ) {
     val likedIds by viewModel.likedIds.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
-    var step by remember(track.id) { mutableStateOf(MenuStep.OPTIONS) }
+    var step by remember(track.id, startInPlaylist) {
+        mutableStateOf(if (startInPlaylist) MenuStep.PLAYLIST else MenuStep.OPTIONS)
+    }
     val context = LocalContext.current
     val liked = track.id in likedIds
     val download = downloads[track.id] ?: TrackDownloadUi.None
@@ -81,7 +83,7 @@ fun TrackMenuSheet(
     }
 
     when (step) {
-        MenuStep.OPTIONS -> ModalBottomSheet(onDismissRequest = onDismiss, containerColor = SurfaceVariant) {
+        MenuStep.OPTIONS -> BeatlySheet("Opciones de canción", Icons.Filled.MoreHoriz, onDismiss) {
             Column(Modifier.navigationBarsPadding().verticalScroll(rememberScrollState())) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = Dimens.SpaceMd),
@@ -112,8 +114,13 @@ fun TrackMenuSheet(
                     is TrackDownloadUi.Downloading -> MenuOption(Icons.Filled.Close, "Cancelar descarga") {
                         run { viewModel.cancelDownload(track.id) }
                     }
-                    TrackDownloadUi.Downloaded -> MenuOption(Icons.Filled.DownloadDone, "Eliminar descarga") {
-                        run { viewModel.removeDownload(track.id) }
+                    TrackDownloadUi.Downloaded -> {
+                        MenuOption(Icons.Filled.Download, "Guardar MP3 con portada") {
+                            run { viewModel.download(track, DownloadType.LOCAL) }
+                        }
+                        MenuOption(Icons.Filled.DownloadDone, "Eliminar descarga") {
+                            run { viewModel.removeDownload(track.id) }
+                        }
                     }
                     else -> MenuOption(Icons.Filled.Download, "Descargar") { step = MenuStep.DOWNLOAD }
                 }
@@ -137,6 +144,7 @@ fun TrackMenuSheet(
         }
 
         MenuStep.PLAYLIST -> AddToPlaylistSheet(
+            track = track,
             playlists = playlists,
             onDismiss = onDismiss,
             onSelect = { id -> run { viewModel.addToPlaylist(id, track) } },

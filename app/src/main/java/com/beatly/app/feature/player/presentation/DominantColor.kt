@@ -12,6 +12,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.palette.graphics.Palette
 import coil.imageLoader
 import coil.request.ImageRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Extracts the dominant color of [url] so the player background can match the artwork. */
 @Composable
@@ -26,15 +28,17 @@ fun rememberDominantColor(url: String?): Color? {
         }
         val request = ImageRequest.Builder(context)
             .data(url)
+            .size(144)
             .allowHardware(false)
             .build()
         val result = runCatching { context.imageLoader.execute(request) }.getOrNull()
         val bitmap = (result?.drawable as? BitmapDrawable)?.bitmap
-        color = bitmap?.let {
-            val palette = Palette.from(it).generate()
-            (palette.dominantSwatch ?: palette.vibrantSwatch ?: palette.mutedSwatch)
-                ?.rgb
-                ?.let { rgb -> Color(rgb) }
+        color = withContext(Dispatchers.Default) {
+            bitmap?.let {
+                val palette = Palette.from(it).generate()
+                (palette.vibrantSwatch ?: palette.darkVibrantSwatch ?: palette.dominantSwatch)
+                    ?.let { swatch -> Color(swatch.rgb) }
+            }
         }
     }
 

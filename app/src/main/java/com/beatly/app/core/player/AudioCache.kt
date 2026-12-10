@@ -31,6 +31,7 @@ class NoAudioException(message: String) : IOException(message)
 class AudioCache(context: Context, private val repository: MusicRepository) {
     private val requests = ConcurrentHashMap<String, Track>()
     val resolvedUrls = ConcurrentHashMap<String, String>()
+    val resolvedArtworkUrls = ConcurrentHashMap<String, String>()
     private val cache = SimpleCache(
         File(context.noBackupFilesDir, "listening-audio"),
         LeastRecentlyUsedCacheEvictor(1024L * 1024 * 1024),
@@ -47,6 +48,7 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
             val playable = runBlocking { repository.resolvePlayable(track) }
             if (playable.localUri.isNullOrBlank() && (playable.audioUrl.isBlank() || playable.previewOnly)) throw NoAudioException("No se encontró audio completo para ${track.title}")
             resolvedUrls[track.id] = playable.audioUrl
+            playable.artworkUrl?.takeIf { it.isNotBlank() }?.let { resolvedArtworkUrls[track.id] = it }
             spec.withUri((playable.localUri ?: playable.audioUrl).toUri())
         }
     }

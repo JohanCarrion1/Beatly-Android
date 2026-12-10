@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
 
 /**
@@ -17,15 +18,17 @@ class CoverStore(private val directory: File) {
     val changes: StateFlow<Int> = version
 
     fun save(trackId: String, image: ByteArray) {
+        require(image.isNotEmpty())
         directory.mkdirs()
         val target = file(trackId)
-        val temp = File(directory, "${target.name}.part")
-        temp.writeBytes(image)
-        if (!temp.renameTo(target)) {
-            temp.copyTo(target, overwrite = true)
+        val temp = File.createTempFile("cover-", ".part", directory)
+        try {
+            temp.writeBytes(image)
+            if (!temp.renameTo(target)) throw IOException("No se pudo guardar la portada")
+            version.update { it + 1 }
+        } finally {
             temp.delete()
         }
-        version.update { it + 1 }
     }
 
     fun read(trackId: String): ByteArray? = file(trackId).takeIf { it.length() > 0 }?.readBytes()

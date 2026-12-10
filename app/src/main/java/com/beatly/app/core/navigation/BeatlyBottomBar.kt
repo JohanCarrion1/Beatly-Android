@@ -2,6 +2,7 @@ package com.beatly.app.core.navigation
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -10,13 +11,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import com.beatly.app.core.designsystem.Primary
+import com.beatly.app.core.designsystem.Mint
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +54,7 @@ fun BeatlyBottomBar(
                 currentRoute == item.route ||
                     currentRoute?.startsWith(item.route) == true
                 )
-            val color = if (selected) Color.White else OnSurfaceVariant
+            val color = if (selected) Primary else if (isCreate) Mint else OnSurfaceVariant
 
             Column(
                 modifier = Modifier
@@ -69,12 +73,18 @@ fun BeatlyBottomBar(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Icon(
-                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                    contentDescription = null,
-                    tint = color,
-                    modifier = Modifier.size(Dimens.IconMd),
-                )
+                Box(
+                    Modifier.size(width = 50.dp, height = 30.dp)
+                        .background(color.copy(alpha = if (selected || isCreate) 0.16f else 0f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                        contentDescription = null,
+                        tint = color,
+                        modifier = Modifier.size(Dimens.IconMd),
+                    )
+                }
                 Text(
                     text = stringResource(item.labelRes),
                     fontSize = 11.sp,
