@@ -33,6 +33,8 @@ class LibraryViewModel(
     val playlists: StateFlow<List<Playlist>> = playlistRepository.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
+    fun observePlaylistTracks(playlistId: Long) = playlistRepository.observePlaylistTracks(playlistId)
+
     val listeningHistory = userPreferences.listeningHistory
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
