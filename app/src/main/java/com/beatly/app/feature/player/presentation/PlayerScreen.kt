@@ -405,8 +405,9 @@ private fun RelatedSongsSheet(
     onDismiss: () -> Unit,
     onPlay: (Track, List<Track>) -> Unit,
 ) {
-    val songs by produceState<List<Track>?>(null, track.id) {
-        value = loadRelated(track)
+    var songs by remember(track.id) { mutableStateOf<List<Track>?>(null) }
+    LaunchedEffect(track.id) {
+        songs = loadRelated(track)
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
