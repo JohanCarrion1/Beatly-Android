@@ -14,7 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.beatly.app.core.common.formatDurationMs
-import com.beatly.app.core.designsystem.Mint
+import com.beatly.app.core.designsystem.Secondary
 import com.beatly.app.core.designsystem.component.BeatlySheet
 import com.beatly.app.core.designsystem.component.ChipRow
 import com.beatly.app.core.player.SleepTimerState
@@ -28,7 +28,7 @@ internal fun SleepTimerDialog(
     onCancel: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    BeatlySheet("Temporizador", Icons.Outlined.Bedtime, onDismiss, accent = Mint) {
+    BeatlySheet("Temporizador", Icons.Outlined.Bedtime, onDismiss, accent = Secondary) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val status = when (timer) {
                 SleepTimerState.Off -> "Pausa la reproducción automáticamente."

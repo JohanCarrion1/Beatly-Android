@@ -45,7 +45,6 @@ import com.beatly.app.R
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.Primary
 import com.beatly.app.core.designsystem.Secondary
-import com.beatly.app.core.designsystem.Mint
 import com.beatly.app.core.designsystem.component.ChipRow
 import com.beatly.app.core.designsystem.component.EmptyState
 import com.beatly.app.core.designsystem.component.PillButton
@@ -54,7 +53,6 @@ import com.beatly.app.core.designsystem.component.UserAvatar
 import com.beatly.app.core.domain.model.Playlist
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.util.TrackMatcher
-import com.beatly.app.feature.player.presentation.rememberDominantColor
 import com.beatly.app.feature.search.presentation.AlbumSection
 import com.beatly.app.feature.search.presentation.ArtistSection
 import com.beatly.app.feature.search.presentation.PlaylistSection
@@ -92,8 +90,6 @@ fun HomeScreen(
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
 
-    // The colour of the last cover washes over the top of the page and fades as you scroll.
-    val ambient = rememberDominantColor(recentTracks.firstOrNull()?.artworkUrl) ?: Primary
     val ambientAlpha by remember {
         derivedStateOf {
             if (listState.firstVisibleItemIndex > 0) 0f
@@ -107,7 +103,7 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .height(360.dp)
                 .graphicsLayer { alpha = ambientAlpha }
-                .background(Brush.verticalGradient(listOf(ambient.copy(alpha = 0.34f), Secondary.copy(alpha = 0.11f), Color.Transparent))),
+                .background(Brush.verticalGradient(listOf(Primary.copy(alpha = 0.17f), Color.Transparent))),
         )
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
             HomeHeader(userName, photoUrl, onOpenSearch, onOpenProfile)
@@ -197,7 +193,7 @@ private fun HomeHeader(
             modifier = Modifier.padding(start = Dimens.SpaceSm).weight(1f),
         )
         IconButton(onClick = onOpenSearch) {
-            Icon(Icons.Outlined.Search, contentDescription = "Buscar", tint = Mint)
+            Icon(Icons.Outlined.Search, contentDescription = "Buscar", tint = Secondary)
         }
         UserAvatar(name = userName, photoUrl = photoUrl, onClick = onOpenProfile)
     }
@@ -290,16 +286,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeFeed(
         val entries = listOf(
             LibraryEntry(
                 "Tus me gusta", "${likedTracks.size} canciones", Icons.Filled.Favorite,
-                listOf(Color(0xFF226D53), Color(0xFF224460)), onOpenLikes,
+                listOf(Color(0xFF2365A2), Color(0xFF183C65)), onOpenLikes,
             ),
             LibraryEntry(
                 "Descargas", "Sin conexión", Icons.Filled.Download,
-                listOf(Color(0xFF6553CA), Color(0xFF37408E)), onOpenDownloads,
+                listOf(Color(0xFF206581), Color(0xFF183B59)), onOpenDownloads,
             ),
         ) + playlists.take(10).map { playlist ->
             LibraryEntry(
                 playlist.name, "Tu playlist", Icons.AutoMirrored.Filled.PlaylistPlay,
-                listOf(Color(0xFF8845A2), Color(0xFF4B3A7B)),
+                listOf(Color(0xFF365D89), Color(0xFF253849)),
             ) { onPlaylistClick(playlist.id) }
         }
         LibraryShelf(entries)

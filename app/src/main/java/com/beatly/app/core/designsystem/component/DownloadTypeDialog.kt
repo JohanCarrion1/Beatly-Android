@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.beatly.app.core.designsystem.Background
-import com.beatly.app.core.designsystem.Mint
 import com.beatly.app.core.designsystem.OnSurfaceVariant
 import com.beatly.app.core.designsystem.Primary
 import com.beatly.app.core.designsystem.Secondary
@@ -40,7 +39,7 @@ fun DownloadTypeDialog(
     onDismiss: () -> Unit,
     onSelect: (DownloadType) -> Unit,
 ) {
-    BeatlySheet("Descargar", Icons.Filled.Download, onDismiss, accent = Mint) {
+    BeatlySheet("Descargar", Icons.Filled.Download, onDismiss, accent = Secondary) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             DownloadOption(

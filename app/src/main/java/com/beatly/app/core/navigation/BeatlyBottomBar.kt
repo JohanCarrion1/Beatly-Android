@@ -20,7 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.beatly.app.core.designsystem.Primary
-import com.beatly.app.core.designsystem.Mint
+import com.beatly.app.core.designsystem.Secondary
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -54,7 +54,7 @@ fun BeatlyBottomBar(
                 currentRoute == item.route ||
                     currentRoute?.startsWith(item.route) == true
                 )
-            val color = if (selected) Primary else if (isCreate) Mint else OnSurfaceVariant
+            val color = if (selected) Primary else if (isCreate) Secondary else OnSurfaceVariant
 
             Column(
                 modifier = Modifier

@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#FF030303</color>
-    <color name="surface">#FF181818</color>
-    <color name="surface_variant">#FF212121</color>
-    <color name="primary">#FF1DB954</color>
-    <color name="on_primary">#FF000000</color>
-    <color name="on_background">#FFFFFFFF</color>
-    <color name="on_surface_variant">#FFAAAAAA</color>
-    <color name="ic_launcher_background">#FF012C1B</color>
+    <color name="background">#FF0B0F15</color>
+    <color name="surface">#FF151D27</color>
+    <color name="surface_variant">#FF202D3D</color>
+    <color name="primary">#FF67B1FF</color>
+    <color name="on_primary">#FF0A1B30</color>
+    <color name="on_background">#FFF6F8FC</color>
+    <color name="on_surface_variant">#FFB5C2D2</color>
+    <color name="ic_launcher_background">#FF0E2340</color>
 </resources>

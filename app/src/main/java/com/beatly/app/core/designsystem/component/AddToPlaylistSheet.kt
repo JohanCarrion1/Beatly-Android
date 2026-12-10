@@ -33,7 +33,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.beatly.app.core.designsystem.Background
-import com.beatly.app.core.designsystem.Mint
 import com.beatly.app.core.designsystem.OnSurfaceVariant
 import com.beatly.app.core.designsystem.Primary
 import com.beatly.app.core.designsystem.Secondary
@@ -80,7 +79,7 @@ fun AddToPlaylistSheet(
                     PlaylistChoice("Nueva playlist", Primary, isCreate = true) { creating = true }
                 }
                 items(playlists, key = { it.id }) { playlist ->
-                    val accents = listOf(Secondary, Mint, Color(0xFFFFB5D9))
+                    val accents = listOf(Secondary, Primary, Color(0xFF76CBFF))
                     val accent = accents[Math.floorMod(playlist.name.hashCode(), accents.size)]
                     PlaylistChoice(playlist.name, accent, isCreate = false) { onSelect(playlist.id) }
                 }
