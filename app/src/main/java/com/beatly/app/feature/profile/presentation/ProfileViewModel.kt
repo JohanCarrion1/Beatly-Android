@@ -17,7 +17,7 @@ class ProfileViewModel(
     private val sessionManager: SessionManager,
     private val playlistRepository: PlaylistRepository,
     auth: SupabaseAuth,
-    sync: LibrarySync,
+    private val sync: LibrarySync,
 ) : ViewModel() {
 
     /** Línea de estado de la copia en la nube que se ve bajo tu nombre en el menú. */
@@ -30,6 +30,10 @@ class ProfileViewModel(
             else -> "Ver perfil"
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "Ver perfil")
+
+    val canSync: StateFlow<Boolean> = auth.hasSession
+
+    fun syncLibrary() = sync.requestSync()
 
     val email: StateFlow<String?> = sessionManager.email
 

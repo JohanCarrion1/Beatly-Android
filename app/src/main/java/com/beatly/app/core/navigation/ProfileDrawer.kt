@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
@@ -70,6 +71,7 @@ fun ProfileDrawer(
     modifier: Modifier = Modifier,
     photoUrl: String? = null,
     subtitle: String = "Ver perfil",
+    onSync: (() -> Unit)? = null,
 ) {
     ModalDrawerSheet(
         modifier = modifier.fillMaxWidth(0.85f),
@@ -83,6 +85,9 @@ fun ProfileDrawer(
                 .padding(vertical = Dimens.SpaceMd),
         ) {
             DrawerHeader(userName = userName, photoUrl = photoUrl, subtitle = subtitle)
+            if (onSync != null) {
+                DrawerOption(icon = Icons.Filled.Sync, label = "Sincronizar biblioteca", onClick = onSync)
+            }
             Spacer(Modifier.size(Dimens.SpaceSm))
 
             DrawerOption(

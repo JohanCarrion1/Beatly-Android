@@ -27,9 +27,11 @@ interface LikedTrackDao {
     @Query("SELECT * FROM liked_tracks")
     suspend fun all(): List<LikedTrackEntity>
 
-    /** Cambia cuando se añade o quita un me gusta (sirve para saber cuándo sincronizar). */
-    @Query("SELECT COUNT(*) || ':' || COALESCE(SUM(likedAt), 0) FROM liked_tracks")
-    fun observeStamp(): Flow<String>
+    @Query("SELECT * FROM liked_tracks ORDER BY trackId")
+    fun observeEntries(): Flow<List<LikedTrackEntity>>
+
+    @Query("SELECT * FROM liked_tracks WHERE trackId = :trackId")
+    suspend fun find(trackId: String): LikedTrackEntity?
 
     @Query("SELECT trackId FROM liked_tracks")
     fun observeLikedIds(): Flow<List<String>>

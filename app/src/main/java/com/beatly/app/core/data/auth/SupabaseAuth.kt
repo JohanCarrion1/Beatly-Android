@@ -84,7 +84,9 @@ class SupabaseAuth(
     val status: StateFlow<AuthStatus> = _status.asStateFlow()
 
     private val sessionLock = Mutex()
-    private val _hasSession = MutableStateFlow(tokens.load() != null)
+    private val _hasSession = MutableStateFlow(readTokens() != null)
+    private val _activeUser = MutableStateFlow(readTokens()?.userId)
+    val activeUser: StateFlow<String?> = _activeUser.asStateFlow()
 
     /** True cuando hay una sesión de Supabase guardada (iniciaste con Google en esta versión). */
     val hasSession: StateFlow<Boolean> = _hasSession.asStateFlow()
@@ -95,7 +97,11 @@ class SupabaseAuth(
         // Al cerrar sesión se olvidan los tokens.
         scope.launch {
             combine(sessionManager.isReady, sessionManager.isLoggedIn) { ready, logged -> ready && !logged }
-                .collect { loggedOut -> if (loggedOut) storeTokens(null) }
+                .collect { loggedOut ->
+                    if (loggedOut) sessionLock.withLock {
+                        if (sessionManager.isReady.value && !sessionManager.isLoggedIn.value) storeTokens(null)
+                    }
+                }
         }
     }
 
@@ -105,19 +111,22 @@ class SupabaseAuth(
     private fun storeTokens(value: SessionTokens?) {
         tokens.save(value?.let { json.encodeToString(it) })
         _hasSession.value = value != null
+        _activeUser.value = value?.userId
     }
 
     /**
      * Un token de acceso válido para la base de datos (se renueva solo cuando va a caducar), o null
      * si no hay sesión, caducó del todo o no hay conexión para renovarla.
      */
-    suspend fun accessToken(forceRefresh: Boolean = false): String? = sessionLock.withLock {
+    suspend fun accessToken(forceRefresh: Boolean = false, expectedUserId: String? = null): String? = sessionLock.withLock {
         val current = readTokens() ?: return null
+        if (expectedUserId != null && current.userId != expectedUserId) return null
         if (!forceRefresh && current.expiresAtMs - 60_000 > clock()) return current.accessToken
         try {
             withContext(Dispatchers.IO) { refresh(current) }?.also { storeTokens(it) }?.accessToken
                 ?: run { storeTokens(null); null }
         } catch (offline: java.io.IOException) {
+            if (expectedUserId != null) throw offline
             null
         }
     }
@@ -212,8 +221,11 @@ class SupabaseAuth(
 
     private suspend fun finish(result: Pair<Account, SessionTokens?>) {
         val (account, session) = result
-        session?.let { storeTokens(it) }
-        sessionManager.logInWithGoogle(account.displayName, account.email, account.photoUrl)
+        val valid = session ?: throw AuthException("Supabase no devolvió una sesión válida")
+        sessionLock.withLock {
+            sessionManager.logInWithGoogle(account.displayName, account.email, account.photoUrl)
+            storeTokens(valid)
+        }
         _status.value = AuthStatus.Idle
     }
 

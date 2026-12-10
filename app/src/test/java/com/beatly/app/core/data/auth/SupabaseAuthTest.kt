@@ -67,7 +67,7 @@ class SupabaseAuthTest {
         MockWebServer().use { server ->
             server.enqueue(
                 MockResponse().setBody(
-                    """{"access_token":"x","user":{"email":"juan@gmail.com","user_metadata":
+                    """{"access_token":"x","refresh_token":"r","expires_in":3600,"user":{"id":"u-1","email":"juan@gmail.com","user_metadata":
                     {"full_name":"Juan Pérez","avatar_url":"https://lh3.googleusercontent.com/a"}}}""",
                 ),
             )

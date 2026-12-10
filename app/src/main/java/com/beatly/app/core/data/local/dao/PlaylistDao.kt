@@ -22,7 +22,7 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     suspend fun allPlaylists(): List<PlaylistEntity>
 
-    @Query("SELECT * FROM playlist_tracks ORDER BY playlistId, position")
+    @Query("SELECT * FROM playlist_tracks ORDER BY playlistId, position, trackId")
     suspend fun allEntries(): List<PlaylistTrackEntity>
 
     @Query("UPDATE playlists SET name = :name WHERE id = :playlistId")
@@ -31,12 +31,14 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_tracks WHERE playlistId = :playlistId")
     suspend fun clearTracks(playlistId: Long)
 
-    /** Cambia cuando se crea, renombra o se modifica el contenido de una lista. */
-    @Query(
-        "SELECT (SELECT COUNT(*) FROM playlists) || ':' || (SELECT COALESCE(SUM(LENGTH(name)), 0) FROM playlists) || ':' || " +
-            "(SELECT COUNT(*) FROM playlist_tracks) || ':' || (SELECT COALESCE(SUM(position + LENGTH(trackId)), 0) FROM playlist_tracks)",
-    )
-    fun observeStamp(): Flow<String>
+    @Query("SELECT * FROM playlist_tracks ORDER BY playlistId, position, trackId")
+    fun observeEntries(): Flow<List<PlaylistTrackEntity>>
+
+    @Query("SELECT * FROM playlist_tracks WHERE playlistId = :playlistId ORDER BY position, trackId")
+    suspend fun entriesFor(playlistId: Long): List<PlaylistTrackEntity>
+
+    @Query("SELECT * FROM playlists WHERE createdAt = :createdAt ORDER BY id LIMIT 1")
+    suspend fun findByCreatedAt(createdAt: Long): PlaylistEntity?
 
     @Query("SELECT * FROM playlists ORDER BY createdAt DESC")
     fun observePlaylists(): Flow<List<PlaylistEntity>>

@@ -8,6 +8,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -54,69 +57,106 @@ class SupabaseLibraryClient(
     private val base = baseUrl.trim().trimEnd('/')
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
 
-    suspend fun likes(): List<CloudLike> = json.decodeFromString(
-        ListSerializer(CloudLike.serializer()),
-        get("liked_tracks", "track_id,track,liked_at"),
+    suspend fun likes(userId: String): List<CloudLike> = get(
+        userId, "liked_tracks", "track_id,track,liked_at", "track_id", CloudLike.serializer(),
     )
 
-    suspend fun playlists(): List<CloudPlaylist> = json.decodeFromString(
-        ListSerializer(CloudPlaylist.serializer()),
-        get("playlists", "created_at,name,tracks"),
+    suspend fun playlists(userId: String): List<CloudPlaylist> = get(
+        userId, "playlists", "created_at,name,tracks", "created_at", CloudPlaylist.serializer(),
     )
 
-    suspend fun upsertLikes(rows: List<CloudLike>) {
-        if (rows.isNotEmpty()) upsert("liked_tracks", "user_id,track_id", json.encodeToString(ListSerializer(CloudLike.serializer()), rows))
-    }
-
-    suspend fun upsertPlaylists(rows: List<CloudPlaylist>) {
-        if (rows.isNotEmpty()) upsert("playlists", "user_id,created_at", json.encodeToString(ListSerializer(CloudPlaylist.serializer()), rows))
-    }
-
-    suspend fun deleteLikes(trackIds: Collection<String>) {
-        if (trackIds.isNotEmpty()) delete("liked_tracks", "track_id", trackIds.joinToString(",") { "\"${it.replace("\"", "")}\"" })
-    }
-
-    suspend fun deletePlaylists(createdAt: Collection<Long>) {
-        if (createdAt.isNotEmpty()) delete("playlists", "created_at", createdAt.joinToString(","))
-    }
-
-    private suspend fun get(table: String, columns: String): String {
-        val url = "$base/rest/v1/$table".toHttpUrl().newBuilder()
-            .addQueryParameter("select", columns).addQueryParameter("limit", "10000").build()
-        return send { token -> Request.Builder().url(url).header("Authorization", "Bearer $token").header("Cache-Control", "no-cache").get() }
-    }
-
-    private suspend fun upsert(table: String, conflict: String, body: String) {
-        val url = "$base/rest/v1/$table".toHttpUrl().newBuilder().addQueryParameter("on_conflict", conflict).build()
-        send { token ->
-            Request.Builder().url(url).header("Authorization", "Bearer $token")
-                .header("Prefer", "resolution=merge-duplicates,return=minimal")
-                .post(body.toRequestBody("application/json".toMediaType()))
+    suspend fun upsertLikes(userId: String, rows: List<CloudLike>) {
+        for (batch in rows.chunked(100)) {
+            upsert(
+                userId, "liked_tracks", "track_id",
+                json.encodeToString(ListSerializer(CloudLike.serializer()), batch.map { it.copy(userId = userId) }),
+                batch.map { it.trackId },
+            )
         }
     }
 
-    private suspend fun delete(table: String, column: String, values: String) {
-        val url = "$base/rest/v1/$table".toHttpUrl().newBuilder().addQueryParameter(column, "in.($values)").build()
-        send { token -> Request.Builder().url(url).header("Authorization", "Bearer $token").delete() }
+    suspend fun upsertPlaylists(userId: String, rows: List<CloudPlaylist>) {
+        for (batch in rows.chunked(12)) {
+            upsert(
+                userId, "playlists", "created_at",
+                json.encodeToString(ListSerializer(CloudPlaylist.serializer()), batch.map { it.copy(userId = userId) }),
+                batch.map { it.createdAt.toString() },
+            )
+        }
+    }
+
+    suspend fun deleteLikes(userId: String, trackIds: Collection<String>) {
+        for (batch in trackIds.chunked(80)) {
+            delete(userId, "liked_tracks", "track_id", batch.joinToString(",") { id ->
+                "\"" + id.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+            })
+        }
+    }
+
+    suspend fun deletePlaylists(userId: String, createdAt: Collection<Long>) {
+        for (batch in createdAt.chunked(80)) {
+            delete(userId, "playlists", "created_at", batch.joinToString(","))
+        }
+    }
+
+    private suspend fun <T> get(
+        userId: String,
+        table: String,
+        columns: String,
+        orderBy: String,
+        serializer: kotlinx.serialization.KSerializer<T>,
+    ): List<T> = buildList {
+        // Supabase may enforce a server-side row limit. Never treat unreturned rows as deleted.
+        do {
+            val url = tableUrl(table).addQueryParameter("user_id", "eq.$userId")
+                .addQueryParameter("select", columns).addQueryParameter("order", "$orderBy.asc")
+                .addQueryParameter("limit", "500").addQueryParameter("offset", size.toString()).build()
+            val body = send(userId) { Request.Builder().url(url).header("Cache-Control", "no-cache").get() }
+            val page = json.decodeFromString(ListSerializer(serializer), body)
+            addAll(page)
+        } while (page.isNotEmpty())
+    }
+
+    private fun tableUrl(table: String) = "$base/rest/v1/$table".toHttpUrl().newBuilder()
+
+    private suspend fun upsert(userId: String, table: String, key: String, body: String, expected: List<String>) {
+        val url = tableUrl(table).addQueryParameter("on_conflict", "user_id,$key")
+            .addQueryParameter("select", key).build()
+        val result = send(userId) {
+            Request.Builder().url(url)
+                .header("Prefer", "resolution=merge-duplicates,return=representation")
+                .post(body.toRequestBody("application/json".toMediaType()))
+        }
+        val saved = json.parseToJsonElement(result).jsonArray.mapNotNull { it.jsonObject[key]?.jsonPrimitive?.content }
+        if (saved.toSet() != expected.toSet()) throw SyncException("Supabase no confirmó todos los cambios")
+    }
+
+    private suspend fun delete(userId: String, table: String, column: String, values: String) {
+        val url = tableUrl(table).addQueryParameter("user_id", "eq.$userId")
+            .addQueryParameter(column, "in.($values)").build()
+        send(userId) { Request.Builder().url(url).delete() }
     }
 
     /** Pide el token, envía y, si Supabase dice que caducó, renueva una vez y reintenta. */
-    private suspend fun send(build: (String) -> Request.Builder): String = withContext(Dispatchers.IO) {
-        var token = auth.accessToken() ?: throw SyncException("Inicia sesión con Google para sincronizar")
+    private suspend fun send(userId: String, build: () -> Request.Builder): String = withContext(Dispatchers.IO) {
+        var token = auth.accessToken(expectedUserId = userId) ?: throw SyncException("Inicia sesión con Google para sincronizar")
         var retried = false
         while (true) {
-            val request = build(token).header("apikey", apiKey).build()
+            val request = build().header("Authorization", "Bearer $token").header("apikey", apiKey).build()
             client.newCall(request).execute().use { response ->
                 val text = response.body?.string().orEmpty()
                 when {
                     response.isSuccessful -> return@withContext text
                     response.code == 401 && !retried -> {
                         retried = true
-                        token = auth.accessToken(forceRefresh = true)
+                        token = auth.accessToken(forceRefresh = true, expectedUserId = userId)
                             ?: throw SyncException("La sesión caducó. Vuelve a iniciar sesión con Google")
                     }
                     response.code >= 500 -> throw IOException("Supabase ${response.code}")
-                    else -> throw SyncException("Supabase respondió ${response.code}: ${text.take(120)}")
+                    else -> {
+                        val code = runCatching { json.parseToJsonElement(text).jsonObject["code"]?.jsonPrimitive?.content }.getOrNull()
+                        throw SyncException("Supabase rechazó la sincronización (${code ?: response.code})")
+                    }
                 }
             }
         }

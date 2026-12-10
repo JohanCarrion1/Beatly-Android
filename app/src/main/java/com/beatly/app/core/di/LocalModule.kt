@@ -70,9 +70,7 @@ val localModule = module {
         com.beatly.app.core.data.sync.LibrarySync(
             auth = get(),
             remote = get(),
-            tracks = get(),
-            likes = get(),
-            playlists = get(),
+            database = get(),
             baseStore = com.beatly.app.core.data.sync.PrefsSyncBaseStore(androidContext()),
             scope = get(named(APP_SCOPE)),
         )

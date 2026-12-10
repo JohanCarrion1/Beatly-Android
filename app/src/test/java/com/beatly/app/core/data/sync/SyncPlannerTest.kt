@@ -33,4 +33,13 @@ class SyncPlannerTest {
         val plan = mapOf("a" to PUSH, "c" to PULL, "x" to PULL, "z" to DELETE_LOCAL)
         assertEquals(mapOf("c" to "9", "x" to "2"), SyncPlanner.newBase(local, cloud, plan, failed = setOf("a")))
     }
+
+    @Test fun retainsLastConfirmedValueWhenAnUploadFails() {
+        val confirmed = mapOf("playlist" to "old")
+        val local = mapOf("playlist" to "edited")
+        val plan = SyncPlanner.plan(local, confirmed, confirmed)
+        assertEquals(confirmed, SyncPlanner.newBase(local, confirmed, plan, setOf("playlist"), confirmed))
+        assertEquals(PUSH, SyncPlanner.plan(local, emptyMap(), confirmed)["playlist"])
+    }
+
 }

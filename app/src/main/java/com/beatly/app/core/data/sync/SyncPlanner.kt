@@ -23,7 +23,7 @@ object SyncPlanner {
         val c = cloud[key]
         val b = base[key]
         when {
-            l != null && c == null -> if (b != null) SyncAction.DELETE_LOCAL else SyncAction.PUSH
+            l != null && c == null -> if (l == b) SyncAction.DELETE_LOCAL else SyncAction.PUSH
             l == null && c != null -> if (b != null) SyncAction.DELETE_CLOUD else SyncAction.PULL
             l != null && c != null -> when {
                 l == c -> SyncAction.NONE
@@ -40,9 +40,13 @@ object SyncPlanner {
         cloud: Map<String, String>,
         plan: Map<String, SyncAction>,
         failed: Set<String> = emptySet(),
+        previous: Map<String, String> = emptyMap(),
     ): Map<String, String> = buildMap {
         plan.forEach { (key, action) ->
-            if (key in failed) return@forEach
+            if (key in failed) {
+                previous[key]?.let { put(key, it) }
+                return@forEach
+            }
             when (action) {
                 SyncAction.DELETE_LOCAL, SyncAction.DELETE_CLOUD -> Unit
                 SyncAction.PULL -> cloud[key]?.let { put(key, it) }

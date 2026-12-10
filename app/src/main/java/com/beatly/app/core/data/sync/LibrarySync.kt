@@ -1,14 +1,14 @@
 package com.beatly.app.core.data.sync
 
+import androidx.room.withTransaction
 import com.beatly.app.core.data.auth.SupabaseAuth
-import com.beatly.app.core.data.local.dao.LikedTrackDao
-import com.beatly.app.core.data.local.dao.PlaylistDao
-import com.beatly.app.core.data.local.dao.TrackDao
+import com.beatly.app.core.data.local.BeatlyDatabase
 import com.beatly.app.core.data.local.entity.LikedTrackEntity
 import com.beatly.app.core.data.local.entity.PlaylistEntity
 import com.beatly.app.core.data.local.entity.PlaylistTrackEntity
 import com.beatly.app.core.data.local.entity.TrackEntity
 import com.beatly.app.core.domain.model.TrackSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -33,26 +33,22 @@ sealed interface SyncStatus {
     data class Failed(val message: String) : SyncStatus
 }
 
-/**
- * Mantiene los me gusta y las listas del teléfono iguales a los de la cuenta en Supabase.
- * Primero lo local, luego se une con la nube (nada se pierde en la primera sincronización) y
- * después se propagan los cambios y los borrados en ambos sentidos (ver [SyncPlanner]).
- * Las descargas y la caché de audio no se sincronizan: son archivos de este teléfono.
- */
+/** Synchronizes the local library in both directions and retains unconfirmed changes for retry. */
 class LibrarySync(
     private val auth: SupabaseAuth,
     private val remote: SupabaseLibraryClient,
-    private val tracks: TrackDao,
-    private val likes: LikedTrackDao,
-    private val playlists: PlaylistDao,
+    private val database: BeatlyDatabase,
     private val baseStore: SyncBaseStore,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
+    private val tracks = database.trackDao()
+    private val likes = database.likedTrackDao()
+    private val playlists = database.playlistDao()
     private val _status = MutableStateFlow<SyncStatus>(SyncStatus.Idle)
     val status: StateFlow<SyncStatus> = _status.asStateFlow()
 
-    private val retry = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    private val manual = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     private val lock = Mutex()
     private var started = false
 
@@ -61,132 +57,200 @@ class LibrarySync(
         if (started) return
         started = true
         val changes = combine(
-            auth.hasSession,
-            likes.observeStamp(),
-            playlists.observeStamp(),
-        ) { has, a, b -> Triple(has, a, b) }
-            .distinctUntilChanged()
-            .debounce(2_500)
-            .map { }
+            auth.activeUser,
+            likes.observeEntries(),
+            playlists.observePlaylists(),
+            playlists.observeEntries(),
+        ) { user, likes, lists, entries -> LibraryChanges(user, likes, lists, entries) }.distinctUntilChanged()
+        val refresh = flow {
+            while (true) {
+                delay(if (status.value is SyncStatus.Failed) 25_000L else 90_000L)
+                emit(Unit)
+            }
+        }
         scope.launch {
-            merge(changes, retry).collect { if (auth.hasSession.value) syncNow() }
+            merge(changes.debounce(1_500), manual, refresh).collect {
+                syncNow()
+            }
         }
     }
 
-    suspend fun syncNow() {
-        lock.withLock { syncLocked() }
+    fun requestSync() {
+        manual.tryEmit(Unit)
     }
 
-    private suspend fun syncLocked() {
-        val userId = auth.userId ?: return
+    private suspend fun syncNow() = lock.withLock {
+        val userId = auth.userId
+        if (userId == null) {
+            _status.value = SyncStatus.Idle
+            return@withLock
+        }
         _status.value = SyncStatus.Working
-        try {
-            run(userId)
-        } catch (offline: IOException) {
-            _status.value = SyncStatus.Failed("Sin conexión; se reintentará")
-            scope.launch { delay(60_000); retry.tryEmit(Unit) }
-        } catch (e: SyncException) {
-            _status.value = SyncStatus.Failed(e.message ?: "No se pudo sincronizar")
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            _status.value = SyncStatus.Failed("No se pudo sincronizar")
-        }
-    }
-
-    private suspend fun run(userId: String) {
         val base = baseStore.load().let { if (it.userId == userId) it else SyncBase(userId) }
+        val errors = mutableListOf<String>()
 
-        // ---- Me gusta ----
-        val localLikes = likes.all().associate { it.trackId to it.likedAt.toString() }
-        val cloudLikeRows = remote.likes().associateBy { it.trackId }
-        val cloudLikes = cloudLikeRows.mapValues { it.value.likedAt.toString() }
-
-        // ---- Listas ----
-        val localLists = playlists.allPlaylists()
-        val entries = playlists.allEntries().groupBy { it.playlistId }
-        val localByKey = localLists.associateBy { it.createdAt.toString() }
-        val localPrint = localLists.associate { p ->
-            p.createdAt.toString() to print(p.name, entries[p.id].orEmpty().sortedBy { it.position }.map { it.trackId })
-        }
-        val cloudListRows = remote.playlists().associateBy { it.createdAt.toString() }
-        val cloudPrint = cloudListRows.mapValues { print(it.value.name, it.value.tracks.map { t -> t.id }) }
-
-        val likePlan = SyncPlanner.plan(localLikes, cloudLikes, base.likes)
-        val listPlan = SyncPlanner.plan(localPrint, cloudPrint, base.playlists)
-        val failedLikes = mutableSetOf<String>()
-        val failedLists = mutableSetOf<String>()
-
-        // Lo que baja de la nube
-        for ((id, action) in likePlan) when (action) {
-            SyncAction.PULL -> {
-                val row = cloudLikeRows[id]
-                if (row == null || !saveTrack(row.track)) failedLikes += id
-                else likes.insert(LikedTrackEntity(id, row.likedAt))
-            }
-            SyncAction.DELETE_LOCAL -> likes.delete(id)
-            else -> Unit
-        }
-        for ((key, action) in listPlan) when (action) {
-            SyncAction.PULL -> {
-                val row = cloudListRows[key]
-                if (row == null) failedLists += key else pullPlaylist(localByKey[key], row)
-            }
-            SyncAction.DELETE_LOCAL -> localByKey[key]?.let { playlists.deletePlaylist(it.id) }
-            else -> Unit
+        // Each table has its own merge. A failed read or write of likes must not block playlists.
+        val newLikes = attempt(base.likes, errors) { syncLikes(userId, base.likes, errors) }
+        val newLists = attempt(base.playlists, errors) { syncPlaylists(userId, base.playlists, errors) }
+        if (auth.userId != userId) {
+            _status.value = SyncStatus.Idle
+            return@withLock
         }
 
-        // Lo que sube a la nube
-        val pushIds = likePlan.filterValues { it == SyncAction.PUSH }.keys.toList()
-        val pushRows = pushIds.chunked(400).flatMap { tracks.getByIds(it) }.associateBy { it.id }
-        val likeRows = pushIds.mapNotNull { id ->
-            val track = pushRows[id]
-            if (track == null) { failedLikes += id; null }
-            else CloudLike(trackId = id, track = track.toCloud(), likedAt = localLikes.getValue(id).toLong())
+        baseStore.save(SyncBase(userId = userId, likes = newLikes, playlists = newLists))
+        _status.value = if (errors.isEmpty()) {
+            SyncStatus.Done(clock(), newLikes.size, newLists.size)
+        } else {
+            SyncStatus.Failed("Sincronización pendiente · ${errors.first()}")
         }
-        remoteStep(failedLikes, likeRows.map { it.trackId }) { remote.upsertLikes(likeRows) }
-        val unliked = likePlan.filterValues { it == SyncAction.DELETE_CLOUD }.keys
-        remoteStep(failedLikes, unliked) { remote.deleteLikes(unliked) }
-
-        val listRows = listPlan.filterValues { it == SyncAction.PUSH }.keys.mapNotNull { key ->
-            val p = localByKey[key] ?: return@mapNotNull null
-            val ids = entries[p.id].orEmpty().sortedBy { it.position }.map { it.trackId }
-            val byId = ids.chunked(400).flatMap { tracks.getByIds(it) }.associateBy { it.id }
-            CloudPlaylist(createdAt = p.createdAt, name = p.name, tracks = ids.mapNotNull { byId[it]?.toCloud() })
-        }
-        remoteStep(failedLists, listRows.map { it.createdAt.toString() }) { remote.upsertPlaylists(listRows) }
-        val deletedLists = listPlan.filterValues { it == SyncAction.DELETE_CLOUD }.keys
-        remoteStep(failedLists, deletedLists) { remote.deletePlaylists(deletedLists.map { it.toLong() }) }
-
-        // Lo local puede haber cambiado al bajar cosas: la nueva base se calcula con lo que quedó.
-        val afterLikes = likes.all().associate { it.trackId to it.likedAt.toString() }
-        val afterLists = playlists.allPlaylists().let { all ->
-            val e = playlists.allEntries().groupBy { it.playlistId }
-            all.associate { p -> p.createdAt.toString() to print(p.name, e[p.id].orEmpty().sortedBy { it.position }.map { it.trackId }) }
-        }
-        baseStore.save(
-            SyncBase(
-                userId = userId,
-                likes = SyncPlanner.newBase(afterLikes, cloudLikes + likePlan.pulled(afterLikes), likePlan, failedLikes),
-                playlists = SyncPlanner.newBase(afterLists, cloudPrint + listPlan.pulled(afterLists), listPlan, failedLists),
-            ),
-        )
-        _status.value = SyncStatus.Done(clock(), afterLikes.size, afterLists.size)
     }
 
-    /** Lo que bajó de la nube se anota como quedó en el teléfono (por si alguna canción no se pudo guardar). */
-    private fun Map<String, SyncAction>.pulled(local: Map<String, String>): Map<String, String> =
-        filterValues { it == SyncAction.PULL }.keys.mapNotNull { k -> local[k]?.let { k to it } }.toMap()
+    private suspend fun syncLikes(
+        userId: String,
+        base: Map<String, String>,
+        errors: MutableList<String>,
+    ): Map<String, String> {
+        val local = likes.all().associateBy { it.trackId }
+        val localPrint = local.mapValues { it.value.likedAt.toString() }
+        val remoteRows = remote.likes(userId).associateBy { it.trackId }
+        val cloudPrint = remoteRows.mapValues { it.value.likedAt.toString() }
+        val plan = SyncPlanner.plan(localPrint, cloudPrint, base)
+        val failed = mutableSetOf<String>()
 
-    /** Ejecuta un paso contra la nube; si el servidor lo rechaza, esas claves se reintentan luego. */
-    private suspend fun remoteStep(failed: MutableSet<String>, keys: Collection<String>, block: suspend () -> Unit) {
-        if (keys.isEmpty()) return
+        val pushIds = plan.filterValues { it == SyncAction.PUSH }.keys.toList()
+        for (batch in pushIds.chunked(100)) {
+            val rows = tracks.getByIds(batch).associateBy { it.id }
+            val payload = batch.mapNotNull { id ->
+                val track = rows[id]
+                if (track == null) {
+                    failed += id
+                    errors += "Faltan datos de un Me gusta"
+                    null
+                } else CloudLike(trackId = id, track = track.toCloud(), likedAt = local.getValue(id).likedAt)
+            }
+            val uploaded = attempt(false, errors) {
+                remote.upsertLikes(userId, payload)
+                true
+            }
+            if (!uploaded) failed += batch
+        }
+
+        val removed = plan.filterValues { it == SyncAction.DELETE_CLOUD }.keys
+        val deleted = attempt(false, errors) {
+            remote.deleteLikes(userId, removed)
+            true
+        }
+        if (!deleted) failed += removed
+
+        for ((id, action) in plan.filterValues { it == SyncAction.PULL || it == SyncAction.DELETE_LOCAL }) {
+            val applied = attempt(false, errors) {
+                when (action) {
+                    SyncAction.PULL, SyncAction.DELETE_LOCAL -> database.withTransaction {
+                        checkAccount(userId)
+                        if (likes.find(id) != local[id]) throw SyncException("La biblioteca cambió durante la sincronización")
+                        if (action == SyncAction.DELETE_LOCAL) likes.delete(id)
+                        else {
+                            val row = remoteRows.getValue(id)
+                            saveTrack(row.track)
+                            likes.insert(LikedTrackEntity(id, row.likedAt))
+                        }
+                    }
+                    else -> Unit
+                }
+                true
+            }
+            if (!applied) failed += id
+        }
+        return SyncPlanner.newBase(localPrint, cloudPrint, plan, failed, base)
+    }
+
+    private suspend fun syncPlaylists(
+        userId: String,
+        base: Map<String, String>,
+        errors: MutableList<String>,
+    ): Map<String, String> {
+        val (local, entries) = database.withTransaction {
+            playlists.allPlaylists().associateBy { it.createdAt.toString() } to
+                playlists.allEntries().groupBy { it.playlistId }
+        }
+        val localPrint = local.mapValues { (_, playlist) ->
+            fingerprint(playlist.name, entries[playlist.id].orEmpty().map { it.trackId })
+        }
+        val remoteRows = remote.playlists(userId).associateBy { it.createdAt.toString() }
+        val cloudPrint = remoteRows.mapValues { (_, playlist) ->
+            fingerprint(playlist.name, playlist.tracks.map { it.id })
+        }
+        val plan = SyncPlanner.plan(localPrint, cloudPrint, base)
+        val failed = mutableSetOf<String>()
+
+        val pushRows = plan.filterValues { it == SyncAction.PUSH }.keys.mapNotNull { key ->
+            val row = local.getValue(key)
+            val ids = entries[row.id].orEmpty().map { it.trackId }
+            val songs = ids.chunked(400).flatMap { tracks.getByIds(it) }.associateBy { it.id }
+            if (ids.any { it !in songs }) {
+                errors += "Faltan canciones de una playlist"
+                failed += key
+                null
+            } else {
+                CloudPlaylist(createdAt = row.createdAt, name = row.name,
+                    tracks = ids.map { songs.getValue(it).toCloud() })
+            }
+        }
+        // A rejected playlist cannot stop a valid playlist later in the queue.
+        for (row in pushRows) {
+            val uploaded = attempt(false, errors) {
+                remote.upsertPlaylists(userId, listOf(row))
+                true
+            }
+            if (!uploaded) failed += row.createdAt.toString()
+        }
+        val removed = plan.filterValues { it == SyncAction.DELETE_CLOUD }.keys
+        val deleted = attempt(false, errors) {
+            remote.deletePlaylists(userId, removed.map(String::toLong))
+            true
+        }
+        if (!deleted) failed += removed
+
+        for ((key, action) in plan.filterValues { it == SyncAction.PULL || it == SyncAction.DELETE_LOCAL }) {
+            val playlist = local[key]
+            val applied = attempt(false, errors) {
+                when (action) {
+                    SyncAction.PULL, SyncAction.DELETE_LOCAL -> database.withTransaction {
+                        checkAccount(userId)
+                        val current = playlists.findByCreatedAt(key.toLong())
+                        val currentEntries = current?.let { playlists.entriesFor(it.id) }.orEmpty()
+                        if (current != playlist || currentEntries != playlist?.let { entries[it.id] }.orEmpty()) {
+                            throw SyncException("Una playlist cambió durante la sincronización")
+                        }
+                        if (action == SyncAction.PULL) pullPlaylist(playlist, remoteRows.getValue(key))
+                        else playlist?.let { playlists.deletePlaylist(it.id) }
+                    }
+                    else -> Unit
+                }
+                true
+            }
+            if (!applied) failed += key
+        }
+        return SyncPlanner.newBase(localPrint, cloudPrint, plan, failed, base)
+    }
+
+    private fun checkAccount(userId: String) {
+        if (auth.userId != userId) throw SyncException("La cuenta cambió durante la sincronización")
+    }
+
+    private suspend fun <T> attempt(fallback: T, errors: MutableList<String>, block: suspend () -> T): T =
         try {
             block()
-        } catch (e: SyncException) {
-            failed += keys
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            errors += when (failure) {
+                is IOException -> "revisa la conexión"
+                is SyncException -> failure.message ?: "Supabase rechazó un cambio"
+                else -> "no se pudo completar la copia"
+            }
+            fallback
         }
-    }
 
     private suspend fun pullPlaylist(local: PlaylistEntity?, row: CloudPlaylist) {
         val id = if (local == null) {
@@ -196,22 +260,33 @@ class LibrarySync(
             playlists.clearTracks(local.id)
             local.id
         }
-        row.tracks.forEachIndexed { index, t ->
-            if (saveTrack(t)) playlists.insertPlaylistTrack(PlaylistTrackEntity(id, t.id, index))
+        row.tracks.forEachIndexed { index, track ->
+            saveTrack(track)
+            playlists.insertPlaylistTrack(PlaylistTrackEntity(id, track.id, index))
         }
     }
 
-    /** Guarda la canción si aún no existe localmente. False si su fuente no es conocida. */
-    private suspend fun saveTrack(t: CloudTrack): Boolean {
-        if (tracks.getById(t.id) != null) return true
-        val source = runCatching { TrackSource.valueOf(t.source) }.getOrNull() ?: return false
+    private suspend fun saveTrack(track: CloudTrack) {
+        if (tracks.getById(track.id) != null) return
+        val source = TrackSource.entries.firstOrNull { it.name == track.source }
+            ?: throw SyncException("Una canción usa una fuente desconocida")
         tracks.upsert(
-            TrackEntity(t.id, t.title, t.artist, t.audioUrl, t.artworkUrl, t.durationSeconds, source, clock()),
+            TrackEntity(track.id, track.title, track.artist, track.audioUrl, track.artworkUrl, track.durationSeconds, source, clock()),
         )
-        return true
     }
 
-    private fun TrackEntity.toCloud() = CloudTrack(id, title, artist, audioUrl, artworkUrl, durationSeconds, source.name)
+    private fun TrackEntity.toCloud() = CloudTrack(
+        id, title, artist, audioUrl, artworkUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
+        durationSeconds, source.name,
+    )
 
-    private fun print(name: String, ids: List<String>) = name + "|" + ids.joinToString(",")
+    // Match existing saved fingerprints so upgrading does not resend or delete previously synced lists.
+    private fun fingerprint(name: String, ids: List<String>) = name + "|" + ids.joinToString(",")
+
+    private data class LibraryChanges(
+        val userId: String?,
+        val likes: List<LikedTrackEntity>,
+        val playlists: List<PlaylistEntity>,
+        val entries: List<PlaylistTrackEntity>,
+    )
 }
