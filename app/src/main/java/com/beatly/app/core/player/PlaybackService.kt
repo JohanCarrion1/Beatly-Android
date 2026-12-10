@@ -2,6 +2,8 @@ package com.beatly.app.core.player
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.SystemClock
+import com.beatly.app.core.data.preferences.RecentTrack
 import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -57,6 +59,9 @@ class PlaybackService : MediaSessionService() {
     private val recommendations: RecommendationEngine by inject()
     private val preferences: UserPreferences by inject()
     private val registry: TrackRegistry by inject()
+    private val sleepTimer: SleepTimer by inject()
+    private val listening = ListeningProgress()
+    private var listeningJob: Job? = null
     private var radio: RadioController? = null
     private val likes: LikeRepository by inject()
     private var likedIds: Set<String> = emptySet()
@@ -99,6 +104,8 @@ class PlaybackService : MediaSessionService() {
             )
             .build()
 
+        sleepTimer.attach(player)
+        observeListening(player)
         radio = RadioController(player, scope, recommendations, preferences, registry)
             .also { player.addListener(it) }
 
@@ -206,6 +213,31 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun observeListening(player: Player) {
+        fun sample(transitioned: Boolean = false) {
+            val heard = listening.update(currentTrack(player), player.isPlaying, SystemClock.elapsedRealtime(), transitioned)
+                ?: return
+            val playedAt = System.currentTimeMillis()
+            scope.launch { preferences.recordListen(RecentTrack.from(heard), playedAt) }
+        }
+
+        player.addListener(object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                sample(events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))
+                if (player.isPlaying && listeningJob?.isActive != true) {
+                    listeningJob = scope.launch {
+                        while (player.isPlaying) {
+                            delay(1_000L)
+                            sample()
+                        }
+                    }
+                } else if (!player.isPlaying) {
+                    listeningJob?.cancel()
+                }
+            }
+        })
+    }
+
     private val sessionCallback = object : MediaSession.Callback {
         override fun onConnect(
             session: MediaSession,
@@ -263,7 +295,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun skipUnavailable(player: Player, title: String) {
-        if (!player.hasNextMediaItem() || skippedInARow >= MAX_SKIPS_IN_A_ROW) return
+        if (!player.playWhenReady || !player.hasNextMediaItem() || skippedInARow >= MAX_SKIPS_IN_A_ROW) return
         skippedInARow++
         android.widget.Toast.makeText(
             this,
@@ -287,6 +319,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        sleepTimer.detach()
         scope.cancel()
         mediaSession?.run {
             player.release()

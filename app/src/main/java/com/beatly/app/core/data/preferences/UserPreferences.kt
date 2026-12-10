@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.beatly.app.core.domain.model.TrackSource
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.decodeFromString
@@ -53,6 +54,11 @@ class UserPreferences(
     val recentTracks: Flow<List<RecentTrack>> = dataStore.data.map { prefs ->
         prefs[KEY_RECENT].toRecentTracks()
     }
+
+    val listeningHistory: Flow<List<RecentTrack>> = dataStore.data
+        .map { it[KEY_LISTENING_HISTORY] }
+        .distinctUntilChanged()
+        .map { it.toRecentTracks() }
 
     val recentSearches: Flow<List<String>> = dataStore.data.map { prefs ->
         prefs[KEY_SEARCH_HISTORY].toSearchHistory()
@@ -137,6 +143,21 @@ class UserPreferences(
         }
     }
 
+    suspend fun recordListen(track: RecentTrack, playedAt: Long) {
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_LISTENING_HISTORY].toRecentTracks()
+            val count = current.firstOrNull { it.id == track.id }?.playCount ?: 0
+            val entry = track.copy(lastPlayedAt = playedAt, playCount = count.coerceAtMost(Int.MAX_VALUE - 1) + 1)
+            prefs[KEY_LISTENING_HISTORY] = json.encodeToString(
+                (listOf(entry) + current.filterNot { it.id == track.id }).take(MAX_HISTORY),
+            )
+        }
+    }
+
+    suspend fun clearListeningHistory() {
+        dataStore.edit { it.remove(KEY_LISTENING_HISTORY) }
+    }
+
     suspend fun addRecentTrack(track: RecentTrack) {
         dataStore.edit { prefs ->
             val current = prefs[KEY_RECENT].toRecentTracks()
@@ -200,6 +221,7 @@ class UserPreferences(
         val KEY_AUTOPLAY = booleanPreferencesKey("player_autoplay")
         val KEY_TASTE = stringPreferencesKey("taste_profile")
         val KEY_RECENT = stringPreferencesKey("player_recent")
+        val KEY_LISTENING_HISTORY = stringPreferencesKey("listening_history")
         val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history")
         val KEY_ENABLED_SOURCES = stringPreferencesKey("sources_enabled")
         val KEY_AUDIUS_OK = booleanPreferencesKey("audio_source_audius_ok")
@@ -208,6 +230,7 @@ class UserPreferences(
         val KEY_INVIDIOUS_INSTANCES = stringPreferencesKey("source_invidious_instances")
         val KEY_JAMENDO_CLIENT_ID = stringPreferencesKey("source_jamendo_client_id")
         const val MAX_RECENT = 12
+        const val MAX_HISTORY = 100
         const val MAX_SEARCH_HISTORY = 12
         const val PROVIDER_PASSWORD = "password"
         const val PROVIDER_GOOGLE = "google"

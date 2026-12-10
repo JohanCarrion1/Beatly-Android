@@ -3,6 +3,7 @@ package com.beatly.app.feature.library.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.beatly.app.core.data.download.DownloadManager
+import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.domain.model.Playlist
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.DownloadRepository
@@ -20,6 +21,7 @@ class LibraryViewModel(
     private val playlistRepository: PlaylistRepository,
     private val playerConnection: PlayerConnection,
     private val downloadManager: DownloadManager,
+    private val userPreferences: UserPreferences,
 ) : ViewModel() {
 
     val downloads: StateFlow<List<Track>> = downloadRepository.observeDownloads()
@@ -30,6 +32,13 @@ class LibraryViewModel(
 
     val playlists: StateFlow<List<Playlist>> = playlistRepository.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val listeningHistory = userPreferences.listeningHistory
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    fun clearListeningHistory() {
+        viewModelScope.launch { userPreferences.clearListeningHistory() }
+    }
 
     fun play(collection: List<Track>, track: Track) {
         if (collection.isEmpty()) return

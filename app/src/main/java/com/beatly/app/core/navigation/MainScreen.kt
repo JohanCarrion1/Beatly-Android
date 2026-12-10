@@ -256,7 +256,12 @@ fun MainScreen(modifier: Modifier = Modifier) {
                 )
             }
             composable(BeatlyDestinations.PLAYER) {
+                val sleepTimer by playerViewModel.sleepTimerState.collectAsStateWithLifecycle()
                 PlayerScreen(
+                    sleepTimer = sleepTimer,
+                    onStartSleepTimer = playerViewModel::startSleepTimer,
+                    onSleepAtEndOfTrack = playerViewModel::sleepAtEndOfTrack,
+                    onCancelSleepTimer = playerViewModel::cancelSleepTimer,
                     state = playerState,
                     onBack = { navController.popBackStack() },
                     onPlayPause = playerViewModel::playPause,
@@ -283,6 +288,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
                     onBack = { navController.popBackStack() },
                     onItemClick = playerViewModel::playAt,
                     onRemove = playerViewModel::removeFromQueue,
+                    onMove = playerViewModel::moveInQueue,
                     onAutoplayChange = playerViewModel::setAutoplay,
                     onStartRadio = playerViewModel::startRadio,
                 )

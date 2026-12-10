@@ -1,6 +1,7 @@
 package com.beatly.app.core.di
 
 import com.beatly.app.core.player.PlayerConnection
+import com.beatly.app.core.player.SleepTimer
 import com.beatly.app.core.recommendation.DataStoreTasteStore
 import com.beatly.app.core.recommendation.RecommendationEngine
 import com.beatly.app.core.recommendation.TasteStore
@@ -16,6 +17,7 @@ val playerModule = module {
     single<TasteStore> { DataStoreTasteStore(get()) }
     single { RecommendationEngine(get(), get(), songRadio = get<com.beatly.app.core.data.source.NewPipeSource>()) }
     single { PlayerConnection(androidContext(), get(), get()) }
-    viewModel { PlayerViewModel(get(), get(), get(), get()) }
+    single { SleepTimer() }
+    viewModel { PlayerViewModel(get(), get(), get(), get(), get()) }
     viewModel { TrackMenuViewModel(get(), get(), get(), get()) }
 }

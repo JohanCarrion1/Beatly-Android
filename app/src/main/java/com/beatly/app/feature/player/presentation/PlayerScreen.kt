@@ -14,9 +14,11 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -32,6 +34,7 @@ import com.beatly.app.core.designsystem.component.*
 import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.player.PlayerUiState
 import com.beatly.app.core.player.RepeatMode
+import com.beatly.app.core.player.SleepTimerState
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -39,6 +42,10 @@ import java.io.File
 fun PlayerScreen(
     state: PlayerUiState,
     onBack: () -> Unit,
+    sleepTimer: SleepTimerState,
+    onStartSleepTimer: (Int) -> Unit,
+    onSleepAtEndOfTrack: () -> Unit,
+    onCancelSleepTimer: () -> Unit,
     onPlayPause: () -> Unit = {},
     onNext: () -> Unit = {},
     onPrevious: () -> Unit = {},
@@ -58,6 +65,7 @@ fun PlayerScreen(
     val dominant = rememberDominantColor(state.artworkUrl)
     val context = LocalContext.current
     var showDownloadDialog by remember { mutableStateOf(false) }
+    var showSleepTimer by rememberSaveable { mutableStateOf(false) }
     var showLyrics by remember(state.mediaId) { mutableStateOf(false) }
     var lyrics by remember(state.mediaId) { mutableStateOf<SongLyrics?>(null) }
     var lyricsLoading by remember(state.mediaId) { mutableStateOf(false) }
@@ -98,6 +106,16 @@ fun PlayerScreen(
                 )
                 Text(state.source?.name ?: state.currentTrack?.album ?: "Tu música", style = MaterialTheme.typography.titleSmall,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, color = Color.White)
+            }
+            IconButton(
+                onClick = { showSleepTimer = true },
+                enabled = state.hasCurrent || sleepTimer != SleepTimerState.Off,
+            ) {
+                Icon(
+                    Icons.Outlined.Bedtime,
+                    "Temporizador de apagado",
+                    tint = if (sleepTimer == SleepTimerState.Off) Color.White else Primary,
+                )
             }
             IconButton(onClick = { state.currentTrack?.let(openMenu) }, enabled = state.currentTrack != null) {
                 Icon(Icons.Filled.MoreVert, "Más opciones", tint = Color.White)
@@ -235,6 +253,26 @@ fun PlayerScreen(
             }
         }
     }
+    if (showSleepTimer) {
+        SleepTimerDialog(
+            timer = sleepTimer,
+            hasTrack = state.hasCurrent,
+            onSelectMinutes = { minutes ->
+                onStartSleepTimer(minutes)
+                showSleepTimer = false
+            },
+            onEndOfTrack = {
+                onSleepAtEndOfTrack()
+                showSleepTimer = false
+            },
+            onCancel = {
+                onCancelSleepTimer()
+                showSleepTimer = false
+            },
+            onDismiss = { showSleepTimer = false },
+        )
+    }
+
     if (showDownloadDialog) DownloadTypeDialog(state.title.orEmpty(), { showDownloadDialog = false }) { type ->
         showDownloadDialog = false
         onDownload(type)

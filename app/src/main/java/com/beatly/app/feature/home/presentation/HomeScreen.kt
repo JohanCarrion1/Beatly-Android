@@ -85,6 +85,7 @@ fun HomeScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
+    val replayMix by viewModel.replayMix.collectAsStateWithLifecycle()
     val likedTracks by viewModel.likedTracks.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
@@ -150,6 +151,7 @@ fun HomeScreen(
                     homeFeed(
                         uiState = uiState,
                         recentTracks = recentTracks,
+                        replayMix = replayMix,
                         likedTracks = likedTracks,
                         playlists = playlists,
                         viewModel = viewModel,
@@ -202,6 +204,7 @@ private fun HomeHeader(
 private fun androidx.compose.foundation.lazy.LazyListScope.homeFeed(
     uiState: HomeUiState,
     recentTracks: List<Track>,
+    replayMix: List<Track>,
     likedTracks: List<Track>,
     playlists: List<Playlist>,
     viewModel: HomeViewModel,
@@ -240,6 +243,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeFeed(
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 PillButton("Reintentar recomendaciones", viewModel::load, outlined = true)
             }
+        }
+    }
+    if (replayMix.isNotEmpty()) {
+        item(key = "replay-mix") {
+            QuickPicksSection(
+                title = "Tu mix de repetición",
+                tracks = replayMix,
+                onTrackClick = { viewModel.play(it, replayMix) },
+                onPlayAll = { viewModel.playAll(replayMix) },
+            )
         }
     }
     if (recentTracks.isNotEmpty()) {

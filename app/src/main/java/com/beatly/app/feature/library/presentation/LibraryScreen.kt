@@ -58,6 +58,7 @@ private enum class LibraryTab(val title: String) {
     LIKES("Me gusta"),
     PLAYLISTS("Playlists"),
     DOWNLOADS("Descargados"),
+    HISTORY("Historial"),
 }
 
 @Composable
@@ -67,11 +68,12 @@ fun LibraryScreen(
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = koinViewModel(),
 ) {
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     val tabs = LibraryTab.entries
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(tabs.indices)) }
     val likes by viewModel.likes.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val history by viewModel.listeningHistory.collectAsStateWithLifecycle()
     var showCreateDialog by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
@@ -91,6 +93,12 @@ fun LibraryScreen(
             )
 
             when (tabs[selectedTab]) {
+                LibraryTab.HISTORY -> ListeningHistory(
+                    history = history,
+                    onPlay = viewModel::play,
+                    onClear = viewModel::clearListeningHistory,
+                )
+
                 LibraryTab.LIKES -> if (likes.isEmpty()) {
                     EmptyState(
                         icon = Icons.Outlined.FavoriteBorder,

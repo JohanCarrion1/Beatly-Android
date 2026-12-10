@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.beatly.app.core.data.download.DownloadManager
 import com.beatly.app.core.data.download.TrackDownloadUi
+import com.beatly.app.core.data.preferences.RecentTrack
 import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.domain.model.Album
 import com.beatly.app.core.domain.model.Artist
@@ -91,6 +92,14 @@ class HomeViewModel(
 
     val recentTracks: StateFlow<List<Track>> = userPreferences.recentTracks
         .map { recents -> recents.map { it.toTrack() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val replayMix: StateFlow<List<Track>> = userPreferences.listeningHistory
+        .map { history ->
+            history.sortedWith(
+                compareByDescending<RecentTrack> { it.playCount }.thenByDescending { it.lastPlayedAt },
+            ).take(20).map { it.toTrack() }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     init {

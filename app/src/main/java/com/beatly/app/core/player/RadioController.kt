@@ -179,7 +179,7 @@ class RadioController(
                 player.seekTo(firstNew, 0L)
                 player.prepare()
                 player.play()
-            } else if (ended) {
+            } else if (ended && player.playWhenReady) {
                 player.seekTo(firstNew, 0L)
                 player.prepare()
                 player.play()

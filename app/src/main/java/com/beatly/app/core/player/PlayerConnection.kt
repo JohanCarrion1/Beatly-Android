@@ -45,7 +45,7 @@ class PlayerConnection(
     private var positionJob: Job? = null
     private var connecting = false
     private var pendingAction: ((MediaController) -> Unit)? = null
-    private var lastQueueSignature: String? = null
+    private var savedQueue: PersistedQueue? = null
     private var autoplay = true
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -61,6 +61,14 @@ class PlayerConnection(
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             syncState(player)
+            if (events.containsAny(
+                    Player.EVENT_TIMELINE_CHANGED,
+                    Player.EVENT_POSITION_DISCONTINUITY,
+                    Player.EVENT_IS_PLAYING_CHANGED,
+                )
+            ) {
+                persistQueue(player)
+            }
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -273,6 +281,12 @@ class PlayerConnection(
         }
     }
 
+    fun moveQueueItem(from: Int, to: Int) {
+        val mediaController = controller ?: return
+        val indices = 0 until mediaController.mediaItemCount
+        if (from in indices && to in indices && from != to) mediaController.moveMediaItem(from, to)
+    }
+
     fun seekTo(positionMs: Long) {
         controller?.seekTo(positionMs)
     }
@@ -305,7 +319,15 @@ class PlayerConnection(
         positionJob?.cancel()
         positionJob = scope.launch {
             while (isActive) {
-                controller?.let(::syncPosition)
+                controller?.let { player ->
+                    syncPosition(player)
+                    val saved = savedQueue
+                    if (player.isPlaying && saved != null &&
+                        player.currentPosition - saved.positionMs >= SAVE_POSITION_INTERVAL_MS
+                    ) {
+                        persistQueue(player)
+                    }
+                }
                 delay(POSITION_INTERVAL_MS)
             }
         }
@@ -347,7 +369,6 @@ class PlayerConnection(
                 currentIndex = player.currentMediaItemIndex.coerceAtLeast(0),
             )
         }
-        persistQueueIfChanged(player)
     }
 
     private fun buildQueue(player: Player): List<QueueItem> = buildList {
@@ -365,11 +386,18 @@ class PlayerConnection(
         }
     }
 
-    private fun persistQueueIfChanged(player: Player) {
+    private fun persistQueue(player: Player) {
         val count = player.mediaItemCount
-        if (count == 0) return
+        if (count == 0) {
+            if (savedQueue != null) {
+                savedQueue = null
+                scope.launch { userPreferences.setLastQueue(null) }
+            }
+            return
+        }
 
         val items = ArrayList<PersistedTrack>(count)
+        var selectedIndex = 0
         for (index in 0 until count) {
             val item = player.getMediaItemAt(index)
             val metadata = item.mediaMetadata
@@ -378,6 +406,7 @@ class PlayerConnection(
             val uri = item.localConfiguration?.uri?.toString()
                 ?: known?.let { it.localUri?.takeIf(String::isNotBlank) ?: PlaybackRequest.encode(it) }
                 ?: continue
+            if (index == player.currentMediaItemIndex) selectedIndex = items.size
             items += PersistedTrack(
                 id = item.mediaId,
                 title = metadata.title?.toString().orEmpty(),
@@ -389,18 +418,14 @@ class PlayerConnection(
         }
         if (items.isEmpty()) return
 
-        val index = player.currentMediaItemIndex.coerceIn(0, items.size - 1)
-        val signature = items.joinToString("|") { it.id } + "#" + index
-        if (signature == lastQueueSignature) return
-        lastQueueSignature = signature
-
-        scope.launch {
-            val encoded = json.encodeToString(
-                PersistedQueue.serializer(),
-                PersistedQueue(items = items, index = index),
-            )
-            userPreferences.setLastQueue(encoded)
-        }
+        val snapshot = PersistedQueue(
+            items = items,
+            index = selectedIndex,
+            positionMs = player.currentPosition.coerceAtLeast(0L),
+        )
+        if (snapshot == savedQueue) return
+        savedQueue = snapshot
+        scope.launch { userPreferences.setLastQueue(json.encodeToString(snapshot)) }
     }
 
     private fun restorePersistedQueue(mediaController: MediaController) {
@@ -421,7 +446,9 @@ class PlayerConnection(
             registerTracks(restored)
             val items = restored.map { it.toMediaItem() }
             val startIndex = persisted.index.coerceIn(0, items.size - 1)
-            mediaController.setMediaItems(items, startIndex, 0L)
+            savedQueue = persisted
+            mediaController.setMediaItems(items, startIndex, persisted.positionMs.coerceAtLeast(0L))
+            mediaController.pause()
             mediaController.prepare()
         }
     }
@@ -446,6 +473,7 @@ class PlayerConnection(
         const val TAG = "BeatlyPlayer"
         const val SAME_ARTIST_AT_ONCE = 10
         const val POSITION_INTERVAL_MS = 500L
+        const val SAVE_POSITION_INTERVAL_MS = 5_000L
         const val PLAYBACK_ERROR_MESSAGE = "No se encontró audio disponible de esta canción y artista. Toca reproducir para reintentar."
     }
 }
@@ -457,7 +485,7 @@ private fun Int.toRepeatMode(): RepeatMode = when (this) {
 }
 
 @Serializable
-private data class PersistedTrack(
+internal data class PersistedTrack(
     val id: String,
     val title: String,
     val artist: String,
@@ -467,7 +495,8 @@ private data class PersistedTrack(
 )
 
 @Serializable
-private data class PersistedQueue(
+internal data class PersistedQueue(
     val items: List<PersistedTrack>,
     val index: Int,
+    val positionMs: Long = 0L,
 )
