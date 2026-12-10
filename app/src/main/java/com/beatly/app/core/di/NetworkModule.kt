@@ -173,6 +173,7 @@ val networkModule = module {
 
     single<MusicRepository> {
         val prefs = get<UserPreferences>()
+        val contentResolver = androidContext().contentResolver
         // Solo fuentes de música "real" y con metadatos limpios (Deezer + YouTube + Audius),
         // como Spotify/YouTube Music: fuentes de nicho (Archive, Jamendo, ccMixter, Pixabay,
         // Uppbeat, Bandcamp) metían resultados ajenos al artista buscado.
@@ -194,6 +195,20 @@ val networkModule = module {
             invidious = get<SearchSource>(named("invidiousSource")) as InvidiousSource,
             archive = get<SearchSource>(named("archiveSource")) as ArchiveSource,
             enabledSourcesProvider = { prefs.enabledSourcesSnapshot() },
+            canReadLocalAudio = { path ->
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.beatly.app.core.domain.util.networkResult {
+                        val uri = android.net.Uri.parse(path)
+                        when (uri.scheme) {
+                            "content" -> contentResolver.openAssetFileDescriptor(uri, "r")?.use {
+                                it.length != 0L
+                            } == true
+                            "file", null -> uri.path?.let { java.io.File(it).length() > 0L } == true
+                            else -> false
+                        }
+                    } == true
+                }
+            },
             memory = com.beatly.app.core.data.repository.StreamMemory(
                 java.io.File(androidContext().noBackupFilesDir, "stream-memory.tsv"),
             ),

@@ -66,6 +66,18 @@ class PlayableResolverTest {
         assertNotNull(result)
     }
 
+    @Test fun aStalledDirectSourceDoesNotBlockTheSameRecordingFromAnotherSource() = runTest {
+        var directCancelled = false
+        val result = PlayableResolver({ true }, timeoutMs = 20_000L).resolve(
+            wanted,
+            direct = listOf({ try { awaitCancellation() } finally { directCancelled = true } }),
+            search = listOf({ candidate(url = "https://matching-recording") }),
+        )
+        assertEquals("https://matching-recording", result?.audioUrl)
+        assertTrue(directCancelled)
+        assertTrue(testScheduler.currentTime < 20_000L)
+    }
+
     @Test fun failureDoesNotReturnAPreviewOrWrongSong() = runTest {
         val result = PlayableResolver({ true }).resolve(wanted, emptyList(), listOf(
             { candidate("Another Artist") },

@@ -80,7 +80,12 @@ class PlaybackService : MediaSessionService() {
         )
         val loadErrors = object : DefaultLoadErrorHandlingPolicy() {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-                if (generateSequence<Throwable>(loadErrorInfo.exception) { it.cause }.any { it is NoAudioException }) {
+                if (generateSequence<Throwable>(loadErrorInfo.exception) { it.cause }.any {
+                    it is NoAudioException || (
+                        it is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException &&
+                            it.responseCode in setOf(401, 403, 404, 410, 416)
+                        )
+                }) {
                     C.TIME_UNSET
                 } else {
                     super.getRetryDelayMsFor(loadErrorInfo)
@@ -106,6 +111,9 @@ class PlaybackService : MediaSessionService() {
                     .build()
             )
             .build()
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+            .build()
 
         sleepTimer.attach(player)
         observeListening(player)
@@ -125,8 +133,15 @@ class PlaybackService : MediaSessionService() {
                 retryCounts.clear()
                 failedUrls.clear()
                 cacheJob?.cancel()
-                val track = mediaItem?.localConfiguration?.uri?.toString()?.let(PlaybackRequest::decode)
-                if (track != null) cacheJob = scope.launch {
+                cacheJob = null
+            }
+
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) return
+                if (coverJob?.isActive != true) updateArtwork(player)
+                val track = currentTrack(player) ?: return
+                if (!track.localUri.isNullOrBlank() || cacheJob != null || audioCache.isCached(track.id)) return
+                cacheJob = scope.launch {
                     delay(5_000)
                     val temporary = java.io.File(cacheDir, "prefetch-${track.id.hashCode()}.audio")
                     try {
@@ -141,10 +156,6 @@ class PlaybackService : MediaSessionService() {
                 }
             }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying && coverJob?.isActive != true) updateArtwork(player)
-            }
-
             override fun onPlayerError(error: PlaybackException) {
                 val item = player.currentMediaItem ?: return
                 val known = registry[item.mediaId]
@@ -155,10 +166,10 @@ class PlaybackService : MediaSessionService() {
                 // moving on beats freezing the queue. Offline, keep the song so it can be retried.
                 if (exhausted || !error.isRecoverableAudioError() || known == null) {
                     android.util.Log.w("BeatlyPlayer", "No se pudo reproducir \"$title\": ${error.errorCodeName}")
-                    // Offline, songs played before still work from the cache: only skip the ones that are not.
-                    if (isOnline() || !audioCache.isCached(item.mediaId)) skipUnavailable(player, title)
+                    if (isOnline()) skipUnavailable(player, title)
                     return
                 }
+                if (!isOnline()) return
                 val track = known
                 val attempt = retryCounts.merge(track.id, 1, Int::plus) ?: return
                 if (attempt > MAX_ALTERNATE_STREAMS) {
@@ -189,7 +200,7 @@ class PlaybackService : MediaSessionService() {
                         return@launch
                     }
                     if (playable.audioUrl.isBlank() && playable.localUri.isNullOrBlank()) {
-                        skipUnavailable(player, track.title)
+                        if (isOnline()) skipUnavailable(player, track.title)
                         return@launch
                     }
                     // Keep what is already cached only when the very same link is being resumed.

@@ -4,6 +4,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.beatly.app.core.domain.model.TrackSource
@@ -35,6 +36,7 @@ class UserPreferences(
     val shuffleEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_SHUFFLE] ?: false }
 
     val repeatMode: Flow<Int> = dataStore.data.map { it[KEY_REPEAT] ?: 0 }
+    val playbackSpeed: Flow<Float> = dataStore.data.map { it[KEY_PLAYBACK_SPEED] ?: 1f }
 
     /** Keep playing similar music when the queue runs out. */
     val autoplayEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_AUTOPLAY] ?: true }
@@ -137,6 +139,10 @@ class UserPreferences(
         dataStore.edit { it[KEY_REPEAT] = mode }
     }
 
+    suspend fun setPlaybackSpeed(speed: Float) {
+        dataStore.edit { it[KEY_PLAYBACK_SPEED] = speed }
+    }
+
     suspend fun setLastQueue(value: String?) {
         dataStore.edit {
             if (value.isNullOrBlank()) it.remove(KEY_LAST_QUEUE) else it[KEY_LAST_QUEUE] = value
@@ -217,6 +223,7 @@ class UserPreferences(
         val KEY_AUTH_PROVIDER = stringPreferencesKey("auth_provider")
         val KEY_SHUFFLE = booleanPreferencesKey("player_shuffle")
         val KEY_REPEAT = intPreferencesKey("player_repeat")
+        val KEY_PLAYBACK_SPEED = floatPreferencesKey("player_speed")
         val KEY_LAST_QUEUE = stringPreferencesKey("player_last_queue")
         val KEY_AUTOPLAY = booleanPreferencesKey("player_autoplay")
         val KEY_TASTE = stringPreferencesKey("taste_profile")

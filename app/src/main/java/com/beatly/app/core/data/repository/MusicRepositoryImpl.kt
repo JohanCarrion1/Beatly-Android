@@ -35,10 +35,10 @@ class MusicRepositoryImpl(
     private val archive: ArchiveSource? = null,
     private val enabledSourcesProvider: suspend () -> Set<TrackSource> = { TrackSource.entries.toSet() },
     private val memory: StreamMemory? = null,
+    private val canReadLocalAudio: suspend (String) -> Boolean = { true },
 ) : MusicRepository {
     private data class CachedStream(val track: Track, val expiresAt: Long)
     private val streams = ConcurrentHashMap<String, CachedStream>()
-    private val resolver = PlayableResolver(verifier::isPlayable, timeoutMs = 24_000L)
 
     override suspend fun search(query: String, page: Int): List<Track> {
         if (query.isBlank()) return emptyList()
@@ -71,14 +71,16 @@ class MusicRepositoryImpl(
     }
 
     override suspend fun resolvePlayable(
-        track: Track,
+        requested: Track,
         forceRefresh: Boolean,
         excludedAudioUrls: Set<String>,
     ): Track {
-        if (!track.localUri.isNullOrBlank()) return track
-        val saved = downloads?.observeDownloads()?.let { it.first() }
-            ?.firstOrNull { it.id == track.id && !it.localUri.isNullOrBlank() }
-        if (saved != null) return track.copy(localUri = saved.localUri, previewOnly = false)
+        val track = requested.copy(localUri = null)
+        val local = requested.localUri?.takeIf(String::isNotBlank)
+            ?: downloads?.observeDownload(track.id)?.first()?.localUri?.takeIf(String::isNotBlank)
+        if (local != null && canReadLocalAudio(local)) {
+            return track.copy(localUri = local, previewOnly = false)
+        }
         if (forceRefresh) {
             streams.remove(track.id)
             memory?.remove(track.id)
@@ -100,16 +102,19 @@ class MusicRepositoryImpl(
             streams[track.id] = CachedStream(track, System.currentTimeMillis() + 5 * 60_000L)
             return track
         }
+        val verifiedUrls = ConcurrentHashMap<String, Boolean>()
+        val verify: suspend (Track) -> Boolean = { candidate ->
+            candidate.audioUrl !in excludedAudioUrls && (
+                verifiedUrls[candidate.audioUrl] ?: verifier.isPlayable(candidate).also {
+                    verifiedUrls[candidate.audioUrl] = it
+                }
+            )
+        }
+        val resolver = PlayableResolver(verify, timeoutMs = 24_000L)
         val direct = buildList<suspend () -> Track?> {
             if (track.source == TrackSource.INVIDIOUS && track.id.startsWith("invidious:")) {
                 val id = track.id.removePrefix("invidious:")
-                newPipe?.let { source ->
-                    add {
-                        source.resolveById(id) ?: source.resolveAudioStream(id)?.let { url ->
-                            track.copy(audioUrl = url, previewOnly = false)
-                        }
-                    }
-                }
+                newPipe?.let { source -> add { source.resolveById(id, verify) } }
                 piped?.let { source -> add { source.resolveById(id) } }
                 invidious?.let { source -> add { source.resolveById(id) } }
             }
@@ -119,33 +124,34 @@ class MusicRepositoryImpl(
         }
         val query = track.artist + " " + TrackMatcher.canonicalTitle(track.title)
         val search = buildList<suspend () -> Track?> {
-            newPipe?.let { source -> add { source.resolveFullAudio(track) { candidate ->
-                candidate.audioUrl !in excludedAudioUrls && verifier.isPlayable(candidate)
-            } } }
+            newPipe?.let { source -> add { source.resolveFullAudio(track, accept = verify) } }
             jiosaavn?.let { source -> add { source.resolveFullAudio(track) } }
             piped?.let { source -> add { source.resolveFullAudio(track) } }
             invidious?.let { source -> add { source.resolveFullAudio(track) } }
             audius?.let { source ->
                 add {
-                    source.search(query.trim(), 1)
+                    val matches = source.search(query.trim(), 1)
                         .filter { TrackMatcher.isMatch(track.title, it.title, track.artist, it.artist) }
-                        .maxByOrNull { TrackMatcher.score(track.title, it.title, track.artist, it.artist) }
+                        .filter { TrackMatcher.acceptsDuration(track.durationSeconds, it.durationSeconds, track.artist, it.artist) }
+                        .sortedByDescending { TrackMatcher.score(track.title, it.title, track.artist, it.artist) }
+                    matches.take(3).firstOrNull { !it.previewOnly && verify(it) }
                 }
             }
+            archive?.let { source -> add {
+                source.search(query.trim(), 1).firstOrNull {
+                    TrackMatcher.isMatch(track.title, it.title, track.artist, it.artist) &&
+                        it.durationSeconds != null &&
+                        TrackMatcher.durationMatches(track.durationSeconds, it.durationSeconds) && verify(it)
+                }
+            } }
         }
         // Only used when nothing above matched the length of the catalogue recording.
         val backup = buildList<suspend () -> Track?> {
-            newPipe?.let { source -> add { source.resolveFullAudio(track, relaxed = true) { candidate ->
-                candidate.audioUrl !in excludedAudioUrls && verifier.isPlayable(candidate)
-            } } }
-            jiosaavn?.let { source -> add { source.resolveFullAudio(track) } }
-            piped?.let { source -> add { source.resolveFullAudio(track) } }
+            newPipe?.let { source -> add { source.resolveFullAudio(track, relaxed = true, accept = verify) } }
         }
         // Same title, artist and version, but an upload whose length differs more than usual.
         val lastResort = buildList<suspend () -> Track?> {
-            newPipe?.let { source -> add { source.resolveFullAudio(track, relaxed = true, loose = true) { candidate ->
-                candidate.audioUrl !in excludedAudioUrls && verifier.isPlayable(candidate)
-            } } }
+            newPipe?.let { source -> add { source.resolveFullAudio(track, relaxed = true, loose = true, accept = verify) } }
         }
         val playable = withTimeoutOrNull(80_000L) {
             resolver.resolve(track, direct, search, excludedAudioUrls, backup, lastResort)

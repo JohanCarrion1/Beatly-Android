@@ -138,50 +138,34 @@ class NewPipeSource : SearchSource, SongRadioSource {
     }
 
     /** Resolves a YouTube video id to a full-length, playable [Track]. */
-    suspend fun resolveById(videoId: String): Track? {
-        if (videoId.isBlank()) return null
-        val info = extractorSemaphore.withPermit {
-            withContext(Dispatchers.IO) {
-                withTimeoutOrNull(EXTRACTION_TIMEOUT_MS) {
-                    runCatching { StreamInfo.getInfo(ServiceList.YouTube, watchUrl(videoId)) }
-                        .onFailure { Log.w(TAG, "Extracción NewPipe falló para $videoId: ${it.message}") }
-                        .getOrNull()
+    suspend fun resolveById(
+        videoId: String,
+        accept: suspend (Track) -> Boolean = { true },
+    ): Track? {
+        if (!videoId.matches(VIDEO_ID)) return null
+        val info = withTimeoutOrNull(EXTRACTION_TIMEOUT_MS) {
+            extractorSemaphore.withPermit {
+                networkResult {
+                    runInterruptible(Dispatchers.IO) { StreamInfo.getInfo(ServiceList.YouTube, watchUrl(videoId)) }
                 }
             }
         } ?: return null
 
-        val audioUrl = bestAudioUrl(info.audioStreams) ?: return null
-        Log.d(TAG, "Audio extraído para " + videoId)
-        return Track(
+        val description = Track(
             id = "$INVIDIOUS_PREFIX$videoId",
             title = info.name?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE,
             artist = info.uploaderName.orEmpty(),
-            audioUrl = audioUrl,
+            audioUrl = "",
             source = TrackSource.INVIDIOUS,
             artworkUrl = info.bestThumbnail() ?: thumbnail(videoId),
             durationSeconds = info.duration.toInt().takeIf { it > 0 },
             popularity = info.viewCount.takeIf { it > 0 },
         )
-    }
-
-    /**
-     * Lightweight variant of [resolveById] used when only the playback URL is needed: fetches the
-     * video page with the stream extractor and returns the best progressive audio URL, without
-     * building any metadata. Same on-device extraction, less work.
-     */
-    suspend fun resolveAudioStream(videoId: String): String? {
-        if (videoId.isBlank()) return null
-        return extractorSemaphore.withPermit {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val extractor = ServiceList.YouTube.getStreamExtractor(watchUrl(videoId))
-                    extractor.fetchPage()
-                    bestAudioUrl(extractor.audioStreams)
-                }
-                    .onFailure { Log.w(TAG, "resolveAudioStream falló para $videoId: ${it.message}") }
-                    .getOrNull()
-            }
+        for (url in progressiveUrls(info)) {
+            val candidate = description.copy(audioUrl = url)
+            if (accept(candidate)) return candidate
         }
+        return null
     }
 
     /**
@@ -210,9 +194,7 @@ class NewPipeSource : SearchSource, SongRadioSource {
         // fall back to ordinary YouTube videos instead of giving up.
         for (musicOnly in listOf(true, false)) {
             val items = extractorSemaphore.withPermit {
-                withContext(Dispatchers.IO) {
-                    runCatching { fetchItems(query, musicOnly) }.getOrDefault(emptyList())
-                }
+                networkResult { runInterruptible(Dispatchers.IO) { fetchItems(query, musicOnly) } }.orEmpty()
             }.filter {
                 TrackMatcher.isMatch(track.title, it.name.orEmpty(), track.artist, it.uploaderName.orEmpty()) &&
                     fitsLength(it.duration.toInt(), it.uploaderName.orEmpty())
@@ -223,12 +205,10 @@ class NewPipeSource : SearchSource, SongRadioSource {
             for (item in items) {
                 val id = item.videoId() ?: continue
                 if (!tried.add(id)) continue
-                val candidate = resolveById(id) ?: continue
-                if (TrackMatcher.isMatch(track.title, candidate.title, track.artist, candidate.artist) &&
-                    fitsLength(candidate.durationSeconds, candidate.artist) && accept(candidate)
-                ) {
-                    return candidate
-                }
+                resolveById(id) { candidate ->
+                    TrackMatcher.isMatch(track.title, candidate.title, track.artist, candidate.artist) &&
+                        fitsLength(candidate.durationSeconds, candidate.artist) && accept(candidate)
+                }?.let { return it }
             }
         }
         return null
@@ -282,24 +262,21 @@ class NewPipeSource : SearchSource, SongRadioSource {
     /**
      * Prefers progressive `audio/mp4` (plays everywhere in ExoPlayer), then MP3, then WebM/Opus.
      */
-    private fun bestAudioUrl(streams: List<AudioStream>): String? {
-        // Newer extractor versions may mark URL streams with isUrl=false; accept any stream
-        // whose content is a usable http(s) URL.
-        val usable = streams.filter { s ->
-            !s.content.isNullOrBlank() && (s.isUrl || s.content!!.startsWith("http"))
-        }
-        // The player opens one plain file; DASH/HLS entries only work when nothing else exists.
-        val playable = usable.filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            .ifEmpty { usable }
-        if (playable.isEmpty()) return null
-        val target = TARGET_BITRATE_KBPS * 1000
-        val filtered = playable.filter { it.averageBitrate <= target }
-        val candidates = if (filtered.isNotEmpty()) filtered else playable
-        val chosen = candidates
+    private fun progressiveUrls(info: StreamInfo): List<String> {
+        val audio = info.audioStreams
+            .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
             .sortedWith(compareBy({ it.rankByMime() }, { -it.averageBitrate }))
-            .firstOrNull() ?: playable.sortedWith(compareBy({ it.rankByMime() }, { -it.averageBitrate })).firstOrNull()
-        return chosen?.content
+            .mapNotNull { it.content?.takeIf(::isHttpUrl) }
+        // Some uploads only expose a progressive file carrying both picture and sound.
+        val muxed = info.videoStreams
+            .filter { !it.isVideoOnly() && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            .sortedBy { it.height }
+            .mapNotNull { it.content?.takeIf(::isHttpUrl) }
+        return (audio.take(MAX_AUDIO_VARIANTS) + muxed.take(1)).distinct()
     }
+
+    private fun isHttpUrl(value: String): Boolean =
+        value.startsWith("https://") || value.startsWith("http://")
 
     private fun AudioStream.rankByMime(): Int {
         val mime = format?.mimeType?.lowercase().orEmpty()
@@ -344,6 +321,7 @@ class NewPipeSource : SearchSource, SongRadioSource {
         const val LANGUAGE_CODE = "es"
         const val COUNTRY_CODE = "ES"
         const val TAG = "BeatlyNewPipe"
-        const val TARGET_BITRATE_KBPS = 128
+        const val MAX_AUDIO_VARIANTS = 5
+        val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")
     }
 }

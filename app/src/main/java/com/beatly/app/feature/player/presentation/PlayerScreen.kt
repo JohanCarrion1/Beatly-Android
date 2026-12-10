@@ -1,6 +1,7 @@
 package com.beatly.app.feature.player.presentation
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.horizontalScroll
@@ -10,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
@@ -22,12 +24,15 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.beatly.app.core.common.*
 import com.beatly.app.core.data.download.TrackDownloadUi
@@ -63,12 +68,17 @@ fun PlayerScreen(
     onCancelDownload: () -> Unit = {},
     onStartRadio: () -> Unit = {},
     onAddToPlaylist: (Track) -> Unit,
+    onPlaybackSpeed: (Float) -> Unit,
+    loadRelated: suspend (Track) -> List<Track>,
+    onPlayRelated: (Track, List<Track>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     var showDownloadDialog by remember { mutableStateOf(false) }
     var showSleepTimer by rememberSaveable { mutableStateOf(false) }
     var showLyrics by remember(state.mediaId) { mutableStateOf(false) }
+    var showRelated by remember(state.mediaId) { mutableStateOf(false) }
+    var showSpeed by rememberSaveable { mutableStateOf(false) }
     var lyrics by remember(state.mediaId) { mutableStateOf<SongLyrics?>(null) }
     var lyricsLoading by remember(state.mediaId) { mutableStateOf(false) }
     val duration = (state.durationMs / 1000).toInt().takeIf { it > 0 } ?: state.currentTrack?.durationSeconds
@@ -88,6 +98,12 @@ fun PlayerScreen(
     // While dragging, the bar follows the finger and seeks once on release.
     var dragged by remember(state.mediaId) { mutableStateOf<Float?>(null) }
     val played = if (state.durationMs > 0) (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
+    val buffered = if (state.durationMs > 0) {
+        (state.bufferedPositionMs.toFloat() / state.durationMs).coerceIn(played, 1f)
+    } else 0f
+    val buffering = state.isBuffering && state.playWhenReady
+    val pausable = state.isPlaying || buffering
+    val playbackError = state.errorMessage
 
     Column(
         modifier = modifier
@@ -192,6 +208,8 @@ fun PlayerScreen(
                         else -> PillButton("Descargar", { showDownloadDialog = true }, icon = Icons.Filled.Download)
                     }
                     PillButton("Radio", onStartRadio, icon = Icons.Filled.Radio)
+                    PillButton("${state.playbackSpeed.speedLabel()} ×", { showSpeed = true },
+                        icon = Icons.Filled.Speed)
                     PillButton("Compartir", {
                         val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                             type = "text/plain"
@@ -210,10 +228,24 @@ fun PlayerScreen(
                             dragged = null
                         },
                         enabled = state.hasCurrent && state.durationMs > 0L,
+                        modifier = Modifier.fillMaxWidth(),
                         thumb = { Box(Modifier.size(12.dp).background(Primary, CircleShape)) },
                         track = { slider ->
-                            Box(Modifier.fillMaxWidth().height(3.dp).background(OnSurfaceVariant.copy(alpha = 0.28f))) {
-                                Box(Modifier.fillMaxWidth(slider.value.coerceIn(0f, 1f)).height(3.dp).background(Primary))
+                            Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                                val rtl = layoutDirection == LayoutDirection.Rtl
+                                val start = Offset(if (rtl) size.width else 0f, center.y)
+                                val stroke = size.height
+                                fun end(fraction: Float) = Offset(
+                                    size.width * if (rtl) 1f - fraction else fraction,
+                                    center.y,
+                                )
+                                drawLine(OnSurfaceVariant.copy(alpha = 0.22f), start, end(1f), stroke, StrokeCap.Round)
+                                if (buffered > 0f) {
+                                    drawLine(OnSurfaceVariant.copy(alpha = 0.50f), start, end(buffered), stroke, StrokeCap.Round)
+                                }
+                                if (slider.value > 0f) {
+                                    drawLine(Primary, start, end(slider.value), stroke, StrokeCap.Round)
+                                }
                             }
                         },
                     )
@@ -223,6 +255,10 @@ fun PlayerScreen(
                             style = MaterialTheme.typography.labelMedium)
                         Text(formatDurationMs(state.durationMs), color = Color.White.copy(alpha = 0.7f),
                             style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (playbackError != null) {
+                        Text(playbackError, color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                     }
                 }
 
@@ -235,13 +271,17 @@ fun PlayerScreen(
                         modifier = Modifier.size(70.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = Primary, contentColor = OnPrimary),
                     ) {
-                        if (state.isBuffering) {
-                            CircularProgressIndicator(Modifier.size(26.dp), color = OnPrimary, strokeWidth = 2.dp)
-                        } else {
+                        Box(contentAlignment = Alignment.Center) {
+                            if (buffering) {
+                                CircularProgressIndicator(Modifier.size(48.dp), color = OnPrimary, strokeWidth = 2.dp)
+                            }
+                            val (icon, label) = when {
+                                playbackError != null -> Icons.Filled.Refresh to "Reintentar"
+                                pausable -> Icons.Filled.Pause to "Pausar"
+                                else -> Icons.Filled.PlayArrow to "Reproducir"
+                            }
                             Icon(
-                                if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                if (state.isPlaying) "Pausar" else "Reproducir",
-                                Modifier.size(36.dp),
+                                icon, label, Modifier.size(if (buffering) 24.dp else 36.dp),
                             )
                         }
                     }
@@ -253,9 +293,41 @@ fun PlayerScreen(
         }
 
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            PlayerTab("A continuación", onQueueClick, state.queue.isNotEmpty(), Modifier.weight(1f))
+            PlayerTab("Cola", onQueueClick, state.queue.isNotEmpty(), Modifier.weight(1f))
             PlayerTab("Letra", { showLyrics = true }, state.hasCurrent, Modifier.weight(1f))
+            PlayerTab("Similares", { showRelated = true }, state.currentTrack != null, Modifier.weight(1f))
         }
+    }
+
+    if (showRelated) {
+        state.currentTrack?.let { track ->
+            RelatedSongsSheet(track, loadRelated, onDismiss = { showRelated = false }) { song, songs ->
+                showRelated = false
+                onPlayRelated(song, songs)
+            }
+        }
+    }
+    if (showSpeed) {
+        AlertDialog(
+            onDismissRequest = { showSpeed = false },
+            title = { Text("Velocidad de reproducción") },
+            text = {
+                Column {
+                    listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).chunked(3).forEach { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            row.forEach { speed ->
+                                FilterChip(
+                                    selected = state.playbackSpeed == speed,
+                                    onClick = { onPlaybackSpeed(speed); showSpeed = false },
+                                    label = { Text("${speed.speedLabel()} ×") },
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSpeed = false }) { Text("Cerrar") } },
+        )
     }
 
     if (showLyrics) {
@@ -319,6 +391,46 @@ fun PlayerScreen(
     if (showDownloadDialog) DownloadTypeDialog(state.title.orEmpty(), { showDownloadDialog = false }) { type ->
         showDownloadDialog = false
         onDownload(type)
+    }
+}
+
+private fun Float.speedLabel(): String =
+    toString().removeSuffix(".0").replace('.', ',')
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RelatedSongsSheet(
+    track: Track,
+    loadRelated: suspend (Track) -> List<Track>,
+    onDismiss: () -> Unit,
+    onPlay: (Track, List<Track>) -> Unit,
+) {
+    val songs by produceState<List<Track>?>(null, track.id) {
+        value = loadRelated(track)
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceVariant,
+    ) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.75f)) {
+            Text("Canciones similares", Modifier.padding(horizontal = 20.dp),
+                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(track.title, Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                color = OnSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val results = songs
+            when {
+                results == null -> CircularProgressIndicator(
+                    Modifier.align(Alignment.CenterHorizontally).padding(16.dp).size(28.dp),
+                )
+                results.isEmpty() -> Text("No encontramos sugerencias para esta canción.",
+                    Modifier.padding(20.dp), color = OnSurfaceVariant)
+                else -> LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
+                    items(results, key = { it.id }) { song ->
+                        TrackListItem(track = song, onClick = { onPlay(song, results) })
+                    }
+                }
+            }
+        }
     }
 }
 

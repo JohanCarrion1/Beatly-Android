@@ -1,9 +1,11 @@
 package com.beatly.app.core.domain.util
 
 import com.beatly.app.core.domain.model.Track
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Shared, testable policy for exact identity, failover and usable audio. */
@@ -18,13 +20,35 @@ class PlayableResolver(
         excludedAudioUrls: Set<String> = emptySet(),
         backup: List<suspend () -> Track?> = emptyList(),
         lastResort: List<suspend () -> Track?> = emptyList(),
-    ): Track? = race(wanted, direct, Identity.SAME_ID, excludedAudioUrls)
-        ?: race(wanted, search, Identity.SAME_RECORDING, excludedAudioUrls)
+    ): Track? = exactOrRecording(wanted, direct, search, excludedAudioUrls)
         ?: race(wanted, backup, Identity.SAME_SONG, excludedAudioUrls)
         ?: race(wanted, lastResort, Identity.LOOSE, excludedAudioUrls)
 
     /** How much a candidate must prove. Title, artist and version are required for any search. */
     private enum class Identity { SAME_ID, SAME_RECORDING, SAME_SONG, LOOSE }
+
+    private suspend fun exactOrRecording(
+        wanted: Track,
+        direct: List<suspend () -> Track?>,
+        search: List<suspend () -> Track?>,
+        excluded: Set<String>,
+    ): Track? = coroutineScope {
+        val exact = async { race(wanted, direct, Identity.SAME_ID, excluded) }
+        val recording = async {
+            withTimeoutOrNull(2_500L) { exact.join() }
+            if (exact.isCompleted && exact.await() != null) null
+            else race(wanted, search, Identity.SAME_RECORDING, excluded)
+        }
+        try {
+            select {
+                exact.onAwait { it ?: recording.await() }
+                recording.onAwait { it ?: exact.await() }
+            }
+        } finally {
+            exact.cancel()
+            recording.cancel()
+        }
+    }
 
     private suspend fun race(
         wanted: Track,

@@ -2,31 +2,33 @@ package com.beatly.app.feature.player.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.beatly.app.core.data.connectivity.AudioConnectivityChecker
 import com.beatly.app.core.data.download.DownloadManager
 import com.beatly.app.core.data.download.TrackDownloadUi
 import com.beatly.app.core.domain.model.DownloadType
+import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.LikeRepository
+import com.beatly.app.core.domain.util.networkResult
+import com.beatly.app.core.player.PlaySource
 import com.beatly.app.core.player.PlayerConnection
 import com.beatly.app.core.player.PlayerUiState
 import com.beatly.app.core.player.SleepTimer
+import com.beatly.app.core.recommendation.RecommendationEngine
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class PlayerViewModel(
     private val playerConnection: PlayerConnection,
     private val downloadManager: DownloadManager,
     private val likeRepository: LikeRepository,
-    connectivityChecker: AudioConnectivityChecker,
     private val sleepTimer: SleepTimer,
+    private val recommendations: RecommendationEngine,
 ) : ViewModel() {
 
     val state: StateFlow<PlayerUiState> = playerConnection.state
     val sleepTimerState = sleepTimer.state
-
-    val audioConnectivity: StateFlow<AudioConnectivityChecker.Status?> = connectivityChecker.status
 
     val downloads: StateFlow<Map<String, TrackDownloadUi>> = downloadManager.states
 
@@ -60,6 +62,18 @@ class PlayerViewModel(
     fun setAutoplay(enabled: Boolean) = playerConnection.setAutoplay(enabled)
 
     fun startRadio() = playerConnection.startRadioFromCurrent()
+
+    fun setPlaybackSpeed(speed: Float) = playerConnection.setPlaybackSpeed(speed)
+
+    suspend fun relatedSongs(track: Track): List<Track> = withTimeoutOrNull(15_000L) {
+        networkResult {
+            recommendations.recommend(listOf(track), exclude = listOf(track), count = 20, fast = true)
+                .distinctBy { it.id }
+        }
+    }.orEmpty()
+
+    fun playRelated(track: Track, songs: List<Track>) =
+        playerConnection.playTrack(track, songs, PlaySource("similares", state.value.title ?: track.title))
 
     fun seekToFraction(fraction: Float) {
         val duration = playerConnection.state.value.durationMs

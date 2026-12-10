@@ -48,9 +48,14 @@ class RadioAwarePlayer(
             wrapped.hasNextMediaItem() -> wrapped.seekToNextMediaItem()
             index < wrapped.mediaItemCount - 1 -> wrapped.seekTo(index + 1, 0L)
             wrapped.repeatMode == Player.REPEAT_MODE_ALL && wrapped.mediaItemCount > 0 -> wrapped.seekTo(0, 0L)
-            canAdvanceLater() -> radio()?.skipToNext()
+            canAdvanceLater() -> {
+                radio()?.skipToNext()
+                return
+            }
+            else -> return
         }
-        if (wrapped.playbackState != Player.STATE_IDLE) wrapped.play()
+        if (wrapped.playbackState == Player.STATE_IDLE) wrapped.prepare()
+        wrapped.play()
     }
 
     override fun seekToPreviousMediaItem() {
@@ -58,7 +63,9 @@ class RadioAwarePlayer(
         when {
             wrapped.hasPreviousMediaItem() -> wrapped.seekToPreviousMediaItem()
             index > 0 -> wrapped.seekTo(index - 1, 0L)
+            else -> return
         }
+        if (wrapped.playbackState == Player.STATE_IDLE) wrapped.prepare()
     }
 
     override fun seekToPrevious() {

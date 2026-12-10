@@ -250,11 +250,18 @@ class PlayerConnection(
 
     fun playPause() {
         val mediaController = controller ?: return
-        if (mediaController.isPlaying) {
-            mediaController.pause()
-        } else {
-            if (mediaController.playerError != null) mediaController.prepare()
-            mediaController.play()
+        when {
+            mediaController.playbackState == Player.STATE_IDLE -> {
+                _state.update { it.copy(errorMessage = null) }
+                mediaController.prepare()
+                mediaController.play()
+            }
+            mediaController.playbackState == Player.STATE_ENDED -> {
+                mediaController.seekToDefaultPosition()
+                mediaController.play()
+            }
+            mediaController.playWhenReady -> mediaController.pause()
+            else -> mediaController.play()
         }
     }
 
@@ -270,6 +277,7 @@ class PlayerConnection(
         val mediaController = controller ?: return
         if (index in 0 until mediaController.mediaItemCount) {
             mediaController.seekTo(index, 0L)
+            if (mediaController.playbackState == Player.STATE_IDLE) mediaController.prepare()
             mediaController.play()
         }
     }
@@ -289,6 +297,12 @@ class PlayerConnection(
 
     fun seekTo(positionMs: Long) {
         controller?.seekTo(positionMs)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        if (!speed.isFinite() || speed !in 0.5f..2f) return
+        controller?.setPlaybackSpeed(speed)
+        scope.launch { userPreferences.setPlaybackSpeed(speed) }
     }
 
     fun setShuffle(enabled: Boolean) {
@@ -339,6 +353,7 @@ class PlayerConnection(
             val repeat = userPreferences.repeatMode.first()
             mediaController.shuffleModeEnabled = shuffle
             mediaController.repeatMode = repeat
+            mediaController.setPlaybackSpeed(userPreferences.playbackSpeed.first().coerceIn(0.5f, 2f))
         }
     }
 
@@ -352,12 +367,14 @@ class PlayerConnection(
                 artist = metadata?.artist?.toString(),
                 artworkUrl = metadata?.artworkUri?.toString(),
                 currentTrack = mediaItem?.mediaId?.let { id -> registry[id] },
-                errorMessage = if (player.isPlaying) null else it.errorMessage,
+                errorMessage = if (player.playerError == null) null else it.errorMessage,
                 isPlaying = player.isPlaying,
                 isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                playWhenReady = player.playWhenReady,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
                 durationMs = player.duration.toUsableDuration(),
                 bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
+                playbackSpeed = player.playbackParameters.speed,
                 shuffleEnabled = player.shuffleModeEnabled,
                 repeatMode = player.repeatMode.toRepeatMode(),
                 // "Next" always works: shuffle's order, the end of the queue (autoplay fetches more) and repeat-all included.
@@ -474,7 +491,7 @@ class PlayerConnection(
         const val SAME_ARTIST_AT_ONCE = 10
         const val POSITION_INTERVAL_MS = 500L
         const val SAVE_POSITION_INTERVAL_MS = 5_000L
-        const val PLAYBACK_ERROR_MESSAGE = "No se encontró audio disponible de esta canción y artista. Toca reproducir para reintentar."
+        const val PLAYBACK_ERROR_MESSAGE = "No se pudo cargar esta canción."
     }
 }
 

@@ -82,29 +82,17 @@ fun MainScreen(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     var showCreatePlaylist by remember { mutableStateOf(false) }
 
-    val audioConnectivity by playerViewModel.audioConnectivity.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         playerViewModel.connect()
     }
 
-    LaunchedEffect(playerState.errorMessage) {
-        playerState.errorMessage?.let { message ->
-            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    var connectivityWarned by remember { mutableStateOf(false) }
-    LaunchedEffect(audioConnectivity) {
-        val status = audioConnectivity
-        if (!connectivityWarned && status != null && !status.anyFullAudioAvailable) {
-            connectivityWarned = true
-            Toast.makeText(
-                context,
-                "No se pudo conectar a las fuentes de audio completo. Solo se reproducirán avances.",
-                Toast.LENGTH_LONG,
-            ).show()
+    LaunchedEffect(playerState.errorMessage, currentRoute) {
+        if (currentRoute != BeatlyDestinations.PLAYER) {
+            playerState.errorMessage?.let { message ->
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 
@@ -283,6 +271,9 @@ fun MainScreen(modifier: Modifier = Modifier) {
                     onCancelDownload = playerViewModel::cancelDownload,
                     onAddToPlaylist = { playlistTrack = it },
                     onStartRadio = playerViewModel::startRadio,
+                    onPlaybackSpeed = playerViewModel::setPlaybackSpeed,
+                    loadRelated = playerViewModel::relatedSongs,
+                    onPlayRelated = playerViewModel::playRelated,
                 )
             }
             composable(BeatlyDestinations.QUEUE) {

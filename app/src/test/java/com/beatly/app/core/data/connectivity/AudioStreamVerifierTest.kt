@@ -27,4 +27,16 @@ class AudioStreamVerifierTest {
     @Test fun rejectsHtmlMasqueradingAsAudio() = check(
         MockResponse().setHeader("Content-Type", "audio/mpeg").setBody("<html>blocked</html>"), false)
     @Test fun rejectsEmptyStreams() = check(MockResponse().setHeader("Content-Type", "audio/mpeg"), false)
+
+    @Test fun acceptsFlacFromAServerThatRejectsRangeRequests() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(416))
+            server.enqueue(MockResponse().setHeader("Content-Type", "application/octet-stream")
+                .setBody("fLaC sample header"))
+            val track = Track("test:1", "Hello", "Adele", server.url("/audio").toString(), TrackSource.AUDIUS)
+            assertTrue(AudioStreamVerifier(OkHttpClient()).isPlayable(track))
+            assertEquals("bytes=0-1023", server.takeRequest().getHeader("Range"))
+            assertNull(server.takeRequest().getHeader("Range"))
+        }
+    }
 }
