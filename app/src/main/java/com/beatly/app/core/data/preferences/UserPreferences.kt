@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.beatly.app.core.domain.model.TrackSource
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.decodeFromString
@@ -31,9 +32,10 @@ class UserPreferences(
 
     val lastQueue: Flow<String?> = dataStore.data.map { it[KEY_LAST_QUEUE] }
 
-    val recentTracks: Flow<List<RecentTrack>> = dataStore.data.map { prefs ->
-        prefs[KEY_RECENT].toRecentTracks()
-    }
+    val recentTracks: Flow<List<RecentTrack>> = dataStore.data
+        .map { it[KEY_RECENT] }
+        .distinctUntilChanged()
+        .map { it.toRecentTracks() }
 
     /** Music sources the user has enabled. Defaults to all sources. */
     val enabledSources: Flow<Set<TrackSource>> = dataStore.data.map { prefs ->
@@ -80,12 +82,19 @@ class UserPreferences(
         }
     }
 
-    suspend fun addRecentTrack(track: RecentTrack) {
+    suspend fun recordListen(track: RecentTrack, playedAt: Long) {
         dataStore.edit { prefs ->
             val current = prefs[KEY_RECENT].toRecentTracks()
-            val updated = (listOf(track) + current.filterNot { it.id == track.id }).take(MAX_RECENT)
+            val previous = current.firstOrNull { it.id == track.id }
+            val count = previous?.playCount?.coerceAtMost(Int.MAX_VALUE - 1) ?: 0
+            val entry = track.copy(lastPlayedAt = playedAt, playCount = count + 1)
+            val updated = (listOf(entry) + current.filterNot { it.id == track.id }).take(MAX_RECENT)
             prefs[KEY_RECENT] = json.encodeToString(updated)
         }
+    }
+
+    suspend fun clearListeningHistory() {
+        dataStore.edit { it.remove(KEY_RECENT) }
     }
 
     private fun String?.toRecentTracks(): List<RecentTrack> =
@@ -130,6 +139,6 @@ class UserPreferences(
         val KEY_NEWPIPE_OK = booleanPreferencesKey("audio_source_newpipe_ok")
         val KEY_INVIDIOUS_INSTANCES = stringPreferencesKey("source_invidious_instances")
         val KEY_JAMENDO_CLIENT_ID = stringPreferencesKey("source_jamendo_client_id")
-        const val MAX_RECENT = 12
+        const val MAX_RECENT = 100
     }
 }

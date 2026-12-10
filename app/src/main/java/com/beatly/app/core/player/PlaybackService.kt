@@ -12,10 +12,12 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.beatly.app.MainActivity
 import com.beatly.app.core.common.NetworkConstants
+import org.koin.android.ext.android.inject
 
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    private val sleepTimer: SleepTimer by inject()
 
     override fun onCreate() {
         super.onCreate()
@@ -56,6 +58,7 @@ class PlaybackService : MediaSessionService() {
             )
             .build()
 
+        sleepTimer.attach(player)
         mediaSession = MediaSession.Builder(this, player)
             .setSessionActivity(sessionActivityPendingIntent())
             .build()
@@ -72,6 +75,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        sleepTimer.detach()
         mediaSession?.run {
             player.release()
             release()

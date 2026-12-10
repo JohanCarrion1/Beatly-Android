@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,6 +114,7 @@ fun HomeTracksSection(
     tracks: List<Track>,
     onTrackClick: (Track) -> Unit,
     modifier: Modifier = Modifier,
+    onPlayAll: (() -> Unit)? = null,
 ) {
     if (tracks.isEmpty()) return
 
@@ -120,6 +122,9 @@ fun HomeTracksSection(
         SectionHeader(
             title = title,
             modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
+            action = {
+                if (onPlayAll != null) TextButton(onClick = onPlayAll) { Text("Reproducir todo") }
+            },
         )
         LazyRow(
             contentPadding = PaddingValues(horizontal = Dimens.SpaceMd),

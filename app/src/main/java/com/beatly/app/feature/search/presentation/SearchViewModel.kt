@@ -99,6 +99,9 @@ class SearchViewModel(
         playerConnection.setQueue(queue, index)
     }
 
+    fun addToQueue(track: Track, onAdded: (Boolean) -> Unit) =
+        playerConnection.addToQueue(track, onAdded)
+
     fun toggleSource(source: TrackSource) {
         _uiState.update { state ->
             val current = state.selectedSources

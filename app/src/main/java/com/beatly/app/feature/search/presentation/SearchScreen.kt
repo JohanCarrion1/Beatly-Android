@@ -1,5 +1,6 @@
 package com.beatly.app.feature.search.presentation
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.beatly.app.core.data.download.TrackDownloadUi
 import com.beatly.app.core.designsystem.Dimens
@@ -52,6 +54,7 @@ fun SearchScreen(
     onPlaylistClick: (String) -> Unit = {},
     viewModel: SearchViewModel = koinViewModel(),
 ) {
+    val context = LocalContext.current.applicationContext
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val likedIds by viewModel.likedIds.collectAsStateWithLifecycle()
@@ -158,6 +161,12 @@ fun SearchScreen(
                                 downloadState = downloads[track.id] ?: TrackDownloadUi.None,
                                 onToggleLike = { viewModel.toggleLike(track) },
                                 onAddToPlaylist = { playlistTarget = track },
+                                onAddToQueue = {
+                                    viewModel.addToQueue(track) { added ->
+                                        val message = if (added) "Añadida a la cola" else "Ya está en la cola"
+                                        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                    }
+                                },
                                 onDownload = { type -> viewModel.download(track, type) },
                                 onCancelDownload = { viewModel.cancelDownload(track.id) },
                                 onRemoveDownload = { viewModel.removeDownload(track.id) },

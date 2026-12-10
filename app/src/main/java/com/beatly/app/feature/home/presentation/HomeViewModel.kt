@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.beatly.app.core.data.download.DownloadManager
 import com.beatly.app.core.data.download.TrackDownloadUi
+import com.beatly.app.core.data.preferences.RecentTrack
 import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.domain.model.Playlist
 import com.beatly.app.core.domain.model.DownloadType
@@ -31,6 +32,11 @@ import java.util.Calendar
 data class HomeSection(
     val title: String,
     val tracks: List<Track>,
+)
+
+data class HomeListening(
+    val recent: List<Track> = emptyList(),
+    val replayMix: List<Track> = emptyList(),
 )
 
 data class HomeUiState(
@@ -67,9 +73,21 @@ class HomeViewModel(
     val playlists: StateFlow<List<Playlist>> = playlistRepository.observePlaylists()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
-    val recentTracks: StateFlow<List<Track>> = userPreferences.recentTracks
-        .map { recents -> recents.map { it.toTrack() } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+    val listening: StateFlow<HomeListening> = userPreferences.recentTracks
+        .map { history ->
+            HomeListening(
+                recent = history.map { it.toTrack() },
+                replayMix = history.asSequence()
+                    .filter { it.playCount > 0 }
+                    .sortedWith(
+                        compareByDescending<RecentTrack> { it.playCount }.thenByDescending { it.lastPlayedAt },
+                    )
+                    .take(REPLAY_MIX_SIZE)
+                    .map { it.toTrack() }
+                    .toList(),
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), HomeListening())
 
     init {
         load()
@@ -162,12 +180,13 @@ class HomeViewModel(
 
     private companion object {
         val SECTION_QUERIES = listOf(
-            "Hecho para ti" to "music",
+            "Para descubrir" to "music",
             "Tendencias globales" to "top hits 2026",
             "Nuevos lanzamientos" to "new music 2026",
             "Populares ahora" to "popular songs 2026",
         )
         const val MAX_HOME_SECTIONS = 2
+        const val REPLAY_MIX_SIZE = 20
         const val STOP_TIMEOUT_MS = 5_000L
     }
 }

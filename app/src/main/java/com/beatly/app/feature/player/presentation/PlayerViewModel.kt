@@ -9,6 +9,7 @@ import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.domain.repository.LikeRepository
 import com.beatly.app.core.player.PlayerConnection
 import com.beatly.app.core.player.PlayerUiState
+import com.beatly.app.core.player.SleepTimer
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -19,9 +20,11 @@ class PlayerViewModel(
     private val downloadManager: DownloadManager,
     private val likeRepository: LikeRepository,
     connectivityChecker: AudioConnectivityChecker,
+    private val sleepTimer: SleepTimer,
 ) : ViewModel() {
 
     val state: StateFlow<PlayerUiState> = playerConnection.state
+    val sleepTimerState = sleepTimer.state
 
     val audioConnectivity: StateFlow<AudioConnectivityChecker.Status?> = connectivityChecker.status
 
@@ -42,9 +45,17 @@ class PlayerViewModel(
 
     fun removeFromQueue(index: Int) = playerConnection.removeFromQueue(index)
 
+    fun moveInQueue(from: Int, to: Int) = playerConnection.moveQueueItem(from, to)
+
     fun toggleShuffle() = playerConnection.setShuffle(!playerConnection.state.value.shuffleEnabled)
 
     fun toggleRepeat() = playerConnection.toggleRepeat()
+
+    fun startSleepTimer(minutes: Int) = sleepTimer.start(minutes)
+
+    fun sleepAtEndOfTrack() = sleepTimer.stopAtEndOfTrack()
+
+    fun cancelSleepTimer() = sleepTimer.cancel()
 
     fun seekToFraction(fraction: Float) {
         val duration = playerConnection.state.value.durationMs

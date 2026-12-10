@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,12 +66,17 @@ import com.beatly.app.core.designsystem.component.TrackLikeButton
 import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.player.PlayerUiState
 import com.beatly.app.core.player.RepeatMode
+import com.beatly.app.core.player.SleepTimerState
 import kotlinx.coroutines.launch
 
 @Composable
 fun PlayerScreen(
     state: PlayerUiState,
     onBack: () -> Unit,
+    sleepTimer: SleepTimerState,
+    onStartSleepTimer: (Int) -> Unit,
+    onSleepAtEndOfTrack: () -> Unit,
+    onCancelSleepTimer: () -> Unit,
     onPlayPause: () -> Unit = {},
     onNext: () -> Unit = {},
     onPrevious: () -> Unit = {},
@@ -89,6 +96,7 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     var showLyrics by remember { mutableStateOf(false) }
     var showDownloadDialog by remember { mutableStateOf(false) }
+    var showSleepTimer by rememberSaveable { mutableStateOf(false) }
     var lyrics by remember { mutableStateOf<String?>(null) }
     var lyricsLoading by remember { mutableStateOf(false) }
 
@@ -108,6 +116,16 @@ fun PlayerScreen(
             navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
             onNavigationClick = onBack,
             actions = {
+                IconButton(
+                    onClick = { showSleepTimer = true },
+                    enabled = state.hasCurrent || sleepTimer != SleepTimerState.Off,
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Bedtime,
+                        contentDescription = "Temporizador de apagado",
+                        tint = if (sleepTimer != SleepTimerState.Off) Primary else OnSurfaceVariant,
+                    )
+                }
                 IconButton(onClick = onRepeatToggle) {
                     Icon(
                         imageVector = if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
@@ -274,6 +292,26 @@ fun PlayerScreen(
                 }
             }
         }
+    }
+
+    if (showSleepTimer) {
+        SleepTimerDialog(
+            timer = sleepTimer,
+            hasTrack = state.hasCurrent,
+            onSelectMinutes = { minutes ->
+                onStartSleepTimer(minutes)
+                showSleepTimer = false
+            },
+            onEndOfTrack = {
+                onSleepAtEndOfTrack()
+                showSleepTimer = false
+            },
+            onCancel = {
+                onCancelSleepTimer()
+                showSleepTimer = false
+            },
+            onDismiss = { showSleepTimer = false },
+        )
     }
 
     if (showLyrics) {

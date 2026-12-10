@@ -38,8 +38,6 @@ import com.beatly.app.core.designsystem.component.HomeTopRow
 import com.beatly.app.core.domain.model.Track
 import org.koin.androidx.compose.koinViewModel
 
-private const val MAX_MIX_TRACKS = 20
-
 private const val FILTER_ALL = "Todas"
 private const val FILTER_MUSIC = "Música"
 private const val FILTER_PODCASTS = "Podcasts"
@@ -75,7 +73,7 @@ fun HomeScreen(
     viewModel: HomeViewModel = koinViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val recentTracks by viewModel.recentTracks.collectAsStateWithLifecycle()
+    val listening by viewModel.listening.collectAsStateWithLifecycle()
     var selectedFilter by rememberSaveable { mutableStateOf(FILTER_ALL) }
 
     Column(
@@ -107,14 +105,14 @@ fun HomeScreen(
                     subtitle = "Muy pronto podrás escuchar audiolibros aquí.",
                 )
 
-                uiState.isLoading && !uiState.hasContent -> Box(
+                uiState.isLoading && !uiState.hasContent && listening.recent.isEmpty() -> Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(color = Primary)
                 }
 
-                uiState.showsError -> Column(
+                uiState.showsError && listening.recent.isEmpty() -> Column(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -131,7 +129,7 @@ fun HomeScreen(
 
                 else -> HomeContent(
                     uiState = uiState,
-                    recentTracks = recentTracks,
+                    listening = listening,
                     onGenreClick = onGenreClick,
                     viewModel = viewModel,
                 )
@@ -143,11 +141,11 @@ fun HomeScreen(
 @Composable
 private fun HomeContent(
     uiState: HomeUiState,
-    recentTracks: List<Track>,
+    listening: HomeListening,
     onGenreClick: (String) -> Unit,
     viewModel: HomeViewModel,
 ) {
-    val quickAccess = recentTracks.ifEmpty { uiState.quickAccessTracks }.take(6)
+    val quickAccess = listening.recent.ifEmpty { uiState.quickAccessTracks }.take(6)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -175,14 +173,13 @@ private fun HomeContent(
             }
         }
 
-        if (recentTracks.isNotEmpty()) {
-            item(key = "recent-mix") {
+        if (listening.replayMix.isNotEmpty()) {
+            item(key = "replay-mix") {
                 HomeTracksSection(
-                    title = "Tus mixes más escuchados",
-                    tracks = recentTracks.take(MAX_MIX_TRACKS),
-                    onTrackClick = { track ->
-                        viewModel.play(track, recentTracks.take(MAX_MIX_TRACKS))
-                    },
+                    title = "Tu mix de repetición",
+                    tracks = listening.replayMix,
+                    onTrackClick = { track -> viewModel.play(track, listening.replayMix) },
+                    onPlayAll = { viewModel.playAll(listening.replayMix) },
                 )
             }
         }
@@ -193,6 +190,17 @@ private fun HomeContent(
                 tracks = section.tracks,
                 onTrackClick = { track -> viewModel.play(track, section.tracks) },
             )
+        }
+
+        if (uiState.showsError) {
+            item {
+                TextButton(
+                    onClick = viewModel::load,
+                    modifier = Modifier.padding(horizontal = Dimens.SpaceMd),
+                ) {
+                    Text("Volver a cargar recomendaciones")
+                }
+            }
         }
 
         item {
