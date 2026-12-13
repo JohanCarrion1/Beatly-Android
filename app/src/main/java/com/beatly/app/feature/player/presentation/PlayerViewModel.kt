@@ -87,9 +87,7 @@ class PlayerViewModel(
         viewModelScope.launch { likeRepository.toggleLike(track) }
     }
 
-    fun download(type: DownloadType) {
-        playerConnection.state.value.currentTrack?.let { downloadManager.download(it, type) }
-    }
+    fun download(track: Track, type: DownloadType) = downloadManager.download(track, type)
 
     fun cancelDownload() {
         playerConnection.state.value.currentTrack?.let { downloadManager.cancel(it.id) }

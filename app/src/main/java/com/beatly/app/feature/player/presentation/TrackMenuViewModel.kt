@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.beatly.app.core.data.download.DownloadManager
 import com.beatly.app.core.data.download.TrackDownloadUi
-import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.domain.model.Playlist
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.LikeRepository
@@ -51,8 +50,6 @@ class TrackMenuViewModel(
             playlistRepository.addTrack(playlistId, track)
         }
     }
-
-    fun download(track: Track, type: DownloadType) = downloadManager.download(track, type)
 
     fun cancelDownload(trackId: String) = downloadManager.cancel(trackId)
 

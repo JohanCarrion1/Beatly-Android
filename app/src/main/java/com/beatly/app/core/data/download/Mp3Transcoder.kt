@@ -14,7 +14,7 @@ import kotlin.time.TimeSource
 
 /** Decodes the source with Android and encodes actual MPEG Layer III frames to a temporary file. */
 internal object Mp3Transcoder {
-    suspend fun convert(source: File, target: File) {
+    suspend fun convert(source: File, target: File, progress: (Float) -> Unit = {}) {
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(source.absolutePath)
@@ -23,12 +23,19 @@ internal object Mp3Transcoder {
             } ?: throw IOException("El archivo no contiene una pista de audio")
             extractor.selectTrack(index)
             val format = extractor.getTrackFormat(index)
+            val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                format.getLong(MediaFormat.KEY_DURATION)
+            } else 0L
             val mime = checkNotNull(format.getString(MediaFormat.KEY_MIME))
             val decoder = MediaCodec.createDecoderByType(mime)
             try {
                 decoder.configure(format, null, null, 0)
                 decoder.start()
-                target.outputStream().buffered().use { output -> decode(extractor, decoder, output) }
+                target.outputStream().buffered().use { output ->
+                    decode(extractor, decoder, output) { timestamp ->
+                        if (durationUs > 0) progress((timestamp.toFloat() / durationUs).coerceIn(0f, 1f))
+                    }
+                }
             } finally {
                 decoder.release()
             }
@@ -37,7 +44,12 @@ internal object Mp3Transcoder {
         }
     }
 
-    private suspend fun decode(extractor: MediaExtractor, decoder: MediaCodec, output: OutputStream) {
+    private suspend fun decode(
+        extractor: MediaExtractor,
+        decoder: MediaCodec,
+        output: OutputStream,
+        progress: (Long) -> Unit,
+    ) {
         var encoder: Mp3PcmEncoder? = null
         val info = MediaCodec.BufferInfo()
         var inputEnded = false
@@ -63,6 +75,7 @@ internal object Mp3Transcoder {
                             data.limit(info.offset + info.size)
                             data.position(info.offset)
                             active.write(data.order(ByteOrder.nativeOrder()))
+                            progress(info.presentationTimeUs)
                         }
                         outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                     } finally {

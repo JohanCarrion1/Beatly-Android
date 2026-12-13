@@ -110,6 +110,7 @@ fun PlayerScreen(
             .background(Background)
             .background(Brush.verticalGradient(0f to playerTop, 0.68f to Background))
             .windowInsetsPadding(WindowInsets.safeDrawing),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp),
@@ -141,19 +142,21 @@ fun PlayerScreen(
             }
         }
 
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val artworkSize = minOf((maxWidth - 48.dp).coerceAtLeast(0.dp), maxHeight * 0.62f, 400.dp)
+        BoxWithConstraints(Modifier.weight(1f).playerContentWidth()) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     // Small screens scroll instead of squeezing the controls.
                     .verticalScroll(rememberScrollState())
                     .heightIn(min = maxHeight)
-                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.SpaceEvenly,
+                    .padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                ArtworkImage(state.artworkUrl, state.title, Modifier.size(artworkSize), cornerRadius = 8.dp)
+                ArtworkImage(
+                    state.artworkUrl, state.title,
+                    Modifier.fillMaxWidth().aspectRatio(1f), cornerRadius = 8.dp,
+                )
 
                 Column(Modifier.fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -200,9 +203,12 @@ fun PlayerScreen(
                         icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, filled = isLiked)
                     when (downloadState) {
                         is TrackDownloadUi.Downloading -> PillButton(
-                            "${(downloadState.progress * 100).toInt()} %", onCancelDownload, icon = Icons.Filled.Close)
+                            downloadState.label, onCancelDownload, icon = Icons.Filled.Close)
                         TrackDownloadUi.Downloaded -> PillButton(
                             "Descargada", { state.currentTrack?.let(openMenu) }, icon = Icons.Filled.DownloadDone,
+                        )
+                        is TrackDownloadUi.Failed -> PillButton(
+                            "Reintentar descarga", { showDownloadDialog = true }, icon = Icons.Filled.Refresh,
                         )
                         else -> PillButton("Descargar", { showDownloadDialog = true }, icon = Icons.Filled.Download)
                     }
@@ -219,6 +225,10 @@ fun PlayerScreen(
                 }
 
                 Column {
+                    val failure = (downloadState as? TrackDownloadUi.Failed)?.message
+                    if (!failure.isNullOrBlank()) {
+                        Text(failure, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
                     Slider(
                         value = dragged ?: played,
                         onValueChange = { dragged = it },
@@ -265,12 +275,12 @@ fun PlayerScreen(
                 }
 
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onShuffleToggle) { Icon(Icons.Filled.Shuffle, "Aleatorio", tint = if (state.shuffleEnabled) Primary else Color.White) }
-                    IconButton(onClick = onPrevious, enabled = state.hasPrevious) { Icon(Icons.Filled.SkipPrevious, "Anterior", Modifier.size(36.dp)) }
+                    IconButton(onClick = onShuffleToggle, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.Shuffle, "Aleatorio", tint = if (state.shuffleEnabled) Primary else Color.White) }
+                    IconButton(onClick = onPrevious, enabled = state.hasPrevious, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.SkipPrevious, "Anterior", Modifier.size(32.dp)) }
                     FilledIconButton(
                         onClick = onPlayPause,
                         enabled = state.hasCurrent,
-                        modifier = Modifier.size(70.dp),
+                        modifier = Modifier.size(64.dp),
                         colors = IconButtonDefaults.filledIconButtonColors(containerColor = Primary, contentColor = OnPrimary),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -287,14 +297,14 @@ fun PlayerScreen(
                             )
                         }
                     }
-                    IconButton(onClick = onNext, enabled = state.hasNext) { Icon(Icons.Filled.SkipNext, "Siguiente", Modifier.size(36.dp)) }
-                    IconButton(onClick = onRepeatToggle) { Icon(if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                    IconButton(onClick = onNext, enabled = state.hasNext, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.SkipNext, "Siguiente", Modifier.size(32.dp)) }
+                    IconButton(onClick = onRepeatToggle, modifier = Modifier.weight(1f)) { Icon(if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
                         "Repetir", tint = if (state.repeatMode == RepeatMode.OFF) Color.White else Primary) }
                 }
             }
         }
 
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(Modifier.playerContentWidth().padding(vertical = 4.dp)) {
             PlayerTab("Cola", onQueueClick, state.queue.isNotEmpty(), Modifier.weight(1f))
             PlayerTab("Letra", { showLyrics = true }, state.hasCurrent, Modifier.weight(1f))
             PlayerTab("Similares", { showRelated = true }, state.currentTrack != null, Modifier.weight(1f))
@@ -397,6 +407,8 @@ fun PlayerScreen(
 }
 
 private val SeekThumbDiameter = 12.dp
+
+private fun Modifier.playerContentWidth() = padding(horizontal = 20.dp).widthIn(max = 400.dp).fillMaxWidth()
 
 private fun Float.speedLabel(): String =
     toString().removeSuffix(".0").replace('.', ',')

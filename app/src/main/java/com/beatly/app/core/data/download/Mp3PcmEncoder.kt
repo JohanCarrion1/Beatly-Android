@@ -38,7 +38,7 @@ internal class Mp3PcmEncoder(
             sampleRate >= 16_000 -> 64
             else -> 32
         }
-        quality = 3
+        quality = 5
         bWriteVbrTag = false
         write_id3tag_automatic = false
     }

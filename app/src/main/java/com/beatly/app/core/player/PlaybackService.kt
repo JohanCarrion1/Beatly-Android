@@ -137,21 +137,32 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) return
+                if (!isPlaying) {
+                    cacheJob?.cancel()
+                    return
+                }
                 if (coverJob?.isActive != true) updateArtwork(player)
                 val track = currentTrack(player) ?: return
-                if (!track.localUri.isNullOrBlank() || cacheJob != null || audioCache.isCached(track.id)) return
+                if (!track.localUri.isNullOrBlank() || cacheJob?.isActive == true || audioCache.isCached(track.id)) return
                 cacheJob = scope.launch {
-                    delay(5_000)
-                    val temporary = java.io.File(cacheDir, "prefetch-${track.id.hashCode()}.audio")
+                    val network = getSystemService(android.net.ConnectivityManager::class.java)
+                    // Metered connections only load what the player needs. On faster connections,
+                    // wait until playback has a useful buffer before filling the remaining cache.
+                    while (player.isPlaying && network?.isActiveNetworkMetered == false) {
+                        val remaining = (player.duration - player.currentPosition).coerceAtLeast(0L)
+                        val buffered = player.bufferedPosition - player.currentPosition
+                        if (remaining > 0L && buffered >= minOf(remaining, 15_000L)) break
+                        delay(1_000)
+                    }
+                    if (!player.isPlaying || network?.isActiveNetworkMetered != false || audioCache.isCached(track.id)) {
+                        return@launch
+                    }
                     try {
-                        audioCache.save(track, temporary)
+                        audioCache.prefetch(track)
                     } catch (cancelled: kotlinx.coroutines.CancellationException) {
                         throw cancelled
                     } catch (error: Exception) {
                         android.util.Log.d("BeatlyCache", "Audio parcial conservado: ${error.message}")
-                    } finally {
-                        temporary.delete()
                     }
                 }
             }

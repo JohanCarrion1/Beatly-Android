@@ -64,6 +64,7 @@ fun TrackMenuSheet(
     onDismiss: () -> Unit,
     onOpenArtist: (String) -> Unit,
     onOpenAlbum: (String) -> Unit,
+    onDownload: (Track, DownloadType) -> Unit,
     startInPlaylist: Boolean = false,
     viewModel: TrackMenuViewModel = koinViewModel(),
 ) {
@@ -111,12 +112,12 @@ fun TrackMenuSheet(
                 ) { viewModel.toggleLike(track) }
                 MenuOption(Icons.AutoMirrored.Filled.PlaylistAdd, "Añadir a playlist") { step = MenuStep.PLAYLIST }
                 when (download) {
-                    is TrackDownloadUi.Downloading -> MenuOption(Icons.Filled.Close, "Cancelar descarga") {
+                    is TrackDownloadUi.Downloading -> MenuOption(Icons.Filled.Close, "${download.label} · Cancelar") {
                         run { viewModel.cancelDownload(track.id) }
                     }
                     TrackDownloadUi.Downloaded -> {
-                        MenuOption(Icons.Filled.Download, "Guardar MP3 con portada") {
-                            run { viewModel.download(track, DownloadType.LOCAL) }
+                        MenuOption(Icons.Filled.Download, "Exportar MP3") {
+                            run { onDownload(track, DownloadType.LOCAL) }
                         }
                         MenuOption(Icons.Filled.DownloadDone, "Eliminar descarga") {
                             run { viewModel.removeDownload(track.id) }
@@ -152,7 +153,7 @@ fun TrackMenuSheet(
         )
 
         MenuStep.DOWNLOAD -> DownloadTypeDialog(track.title, onDismiss) { type ->
-            run { viewModel.download(track, type) }
+            run { onDownload(track, type) }
         }
     }
 }

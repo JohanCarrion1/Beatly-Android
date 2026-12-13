@@ -43,18 +43,18 @@ fun DownloadTypeDialog(
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             DownloadOption(
-                icon = Icons.Outlined.Folder,
-                label = "MP3 con portada",
-                description = "En Música/Beatly. Compatible con otros reproductores.",
-                accent = Primary,
-                onClick = { onSelect(DownloadType.LOCAL) },
-            )
-            DownloadOption(
                 icon = Icons.Outlined.Lock,
                 label = "Solo en Beatly",
                 description = "Para escuchar sin conexión dentro de la app.",
                 accent = Secondary,
                 onClick = { onSelect(DownloadType.INTERNAL) },
+            )
+            DownloadOption(
+                icon = Icons.Outlined.Folder,
+                label = "Exportar MP3",
+                description = "En Música/Beatly, con portada si está disponible.",
+                accent = Primary,
+                onClick = { onSelect(DownloadType.LOCAL) },
             )
         }
     }

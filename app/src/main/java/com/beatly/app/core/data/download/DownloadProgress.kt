@@ -1,23 +1,19 @@
 package com.beatly.app.core.data.download
 
-enum class DownloadState {
-    QUEUED,
-    DOWNLOADING,
-    COMPLETED,
-    FAILED,
+enum class DownloadPhase(val label: String) {
+    PREPARING("Preparando"),
+    TRANSFERRING("Descargando audio"),
+    COVER("Buscando portada"),
+    CONVERTING("Convirtiendo a MP3"),
+    SAVING("Guardando"),
 }
-
-data class DownloadProgress(
-    val trackId: String,
-    val state: DownloadState,
-    val progress: Float = 0f,
-    val error: String? = null,
-)
 
 sealed interface TrackDownloadUi {
     data object None : TrackDownloadUi
 
-    data class Downloading(val progress: Float) : TrackDownloadUi
+    data class Downloading(val phase: DownloadPhase, val percent: Int? = null) : TrackDownloadUi {
+        val label: String get() = percent?.let { "${phase.label} · $it %" } ?: phase.label
+    }
 
     data object Downloaded : TrackDownloadUi
 

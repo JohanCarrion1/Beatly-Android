@@ -1,13 +1,24 @@
 package com.beatly.app.core.navigation
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -20,6 +31,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -32,6 +45,8 @@ import com.beatly.app.core.designsystem.component.CreatePlaylistDialog
 import com.beatly.app.core.designsystem.component.LocalNowPlayingId
 import com.beatly.app.core.designsystem.component.LocalTrackMenu
 import com.beatly.app.core.domain.model.Track
+import com.beatly.app.core.domain.model.DownloadType
+import com.beatly.app.core.player.PlaybackRequest
 import com.beatly.app.feature.player.presentation.TrackMenuSheet
 import com.beatly.app.feature.catalog.presentation.AlbumScreen
 import com.beatly.app.feature.catalog.presentation.ArtistScreen
@@ -74,6 +89,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
     val profilePhotoUrl by profileViewModel.photoUrl.collectAsStateWithLifecycle()
     val profileSyncText by profileViewModel.syncText.collectAsStateWithLifecycle()
     val canSync by profileViewModel.canSync.collectAsStateWithLifecycle()
+    val listeningStats by profileViewModel.listeningStats.collectAsStateWithLifecycle()
     val userName = remember(profileDisplayName, profileEmail) {
         profileDisplayName?.takeIf { it.isNotBlank() } ?: displayNameFromEmail(profileEmail)
     }
@@ -81,8 +97,35 @@ fun MainScreen(modifier: Modifier = Modifier) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var showCreatePlaylist by remember { mutableStateOf(false) }
+    var showStats by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
+    var notificationAsked by rememberSaveable { mutableStateOf(false) }
+    var pendingExport by rememberSaveable { mutableStateOf<String?>(null) }
+    val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val requestStorage = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val track = pendingExport?.let(PlaybackRequest::decode)
+        pendingExport = null
+        if (granted && track != null) playerViewModel.download(track, DownloadType.LOCAL)
+        if (!granted) Toast.makeText(context, "Permite el acceso a Música para exportar el MP3.", Toast.LENGTH_LONG).show()
+    }
+
+    fun startDownload(track: Track, type: DownloadType) {
+        if (type == DownloadType.LOCAL && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingExport = PlaybackRequest.encode(track)
+            requestStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return
+        }
+        if (!notificationAsked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationAsked = true
+            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        playerViewModel.download(track, type)
+    }
 
     LaunchedEffect(Unit) {
         playerViewModel.connect()
@@ -116,6 +159,28 @@ fun MainScreen(modifier: Modifier = Modifier) {
                 onOpenSettings = {
                     scope.launch { drawerState.close() }
                     navController.navigate(BeatlyDestinations.SETTINGS)
+                },
+                onOpenHistory = {
+                    scope.launch { drawerState.close() }
+                    libraryTab = 3
+                    navController.navigate(BeatlyDestinations.LIBRARY)
+                },
+                onOpenStats = {
+                    scope.launch { drawerState.close() }
+                    showStats = true
+                },
+                onOpenNotifications = {
+                    scope.launch { drawerState.close() }
+                    context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                },
+                onShare = {
+                    scope.launch { drawerState.close() }
+                    val share = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, "Beatly para Android\nhttps://github.com/JohanCarrion1/Beatly-Android/releases")
+                    }
+                    context.startActivity(Intent.createChooser(share, "Compartir Beatly"))
                 },
             )
         },
@@ -267,7 +332,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
                         ?.let { playerDownloads[it] }
                         ?: com.beatly.app.core.data.download.TrackDownloadUi.None,
                     onToggleLike = playerViewModel::toggleLike,
-                    onDownload = playerViewModel::download,
+                    onDownload = { type -> playerState.currentTrack?.let { startDownload(it, type) } },
                     onCancelDownload = playerViewModel::cancelDownload,
                     onAddToPlaylist = { playlistTrack = it },
                     onStartRadio = playerViewModel::startRadio,
@@ -305,6 +370,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
             },
             onOpenArtist = { navController.navigate(BeatlyDestinations.artist(it)) },
             onOpenAlbum = { navController.navigate(BeatlyDestinations.album(it)) },
+            onDownload = ::startDownload,
         )
     }
     }
@@ -316,6 +382,25 @@ fun MainScreen(modifier: Modifier = Modifier) {
                 showCreatePlaylist = false
             },
             onDismiss = { showCreatePlaylist = false },
+        )
+    }
+    if (showStats) {
+        AlertDialog(
+            onDismissRequest = { showStats = false },
+            title = { Text("Estadísticas de escucha") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (listeningStats.songs == 0) {
+                        Text("Tus estadísticas aparecerán cuando escuches música.")
+                    } else {
+                        Text("${listeningStats.plays} reproducciones registradas")
+                        Text("${listeningStats.songs} canciones distintas")
+                        listeningStats.mostPlayedArtist?.let { Text("Artista más escuchado · $it") }
+                        Text("Del historial de este dispositivo.")
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showStats = false }) { Text("Cerrar") } },
         )
     }
 }

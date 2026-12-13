@@ -1,10 +1,20 @@
 package com.beatly.app.core.data.download
 
 import android.graphics.Bitmap
+import android.content.ContextWrapper
 import android.media.MediaMetadataRetriever
+import androidx.core.net.toUri
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSpec
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.beatly.app.core.domain.model.Track
+import com.beatly.app.core.domain.model.TrackSource
+import com.beatly.app.core.domain.repository.MusicRepository
+import com.beatly.app.core.player.AudioCache
+import com.beatly.app.core.player.PlaybackRequest
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -15,6 +25,36 @@ import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class LocalMp3ExportTest {
+    @androidx.annotation.OptIn(UnstableApi::class)
+    @Test fun exportCanReadTheWholeTrackWhilePlaybackHoldsACacheWrite() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val directory = java.nio.file.Files.createTempDirectory(instrumentation.targetContext.cacheDir.toPath(), "export").toFile()
+        val context = object : ContextWrapper(instrumentation.targetContext) {
+            override fun getNoBackupFilesDir() = directory
+        }
+        val source = File(directory, "tone.m4a")
+        instrumentation.context.assets.open("export-test-tone.m4a").use { tone ->
+            source.outputStream().use { tone.copyTo(it) }
+        }
+        val track = Track("test:export", "Canción", "Artista", "", TrackSource.AUDIUS)
+        val repository = object : MusicRepository {
+            override suspend fun search(query: String, page: Int) = emptyList<Track>()
+            override suspend fun resolvePlayable(track: Track, forceRefresh: Boolean, excludedAudioUrls: Set<String>) =
+                track.copy(localUri = source.toUri().toString())
+        }
+        val cache = AudioCache(context, repository)
+        val playing = cache.factory.createDataSource()
+        try {
+            playing.open(DataSpec.Builder().setUri(PlaybackRequest.encode(track)).setKey(track.id).build())
+            assertEquals(128, playing.read(ByteArray(128), 0, 128))
+            val exported = File(directory, "complete.m4a")
+            withTimeout(5_000) { cache.save(track, exported) }
+            assertArrayEquals(source.readBytes(), exported.readBytes())
+        } finally {
+            playing.close()
+        }
+    }
+
     @Test fun androidDecodesAudioAndReadsTheCoverBackFromTheExport() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val directory = instrumentation.targetContext.cacheDir
@@ -25,7 +65,10 @@ class LocalMp3ExportTest {
             instrumentation.context.assets.open("export-test-tone.m4a").use { tone ->
                 source.outputStream().use { tone.copyTo(it) }
             }
-            Mp3Transcoder.convert(source, converted)
+            val timestamps = mutableListOf<Float>()
+            Mp3Transcoder.convert(source, converted, progress = timestamps::add)
+            assertTrue(timestamps.isNotEmpty())
+            assertTrue(timestamps.all { it in 0f..1f })
             val cover = ByteArrayOutputStream().use { output ->
                 val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
                 try {

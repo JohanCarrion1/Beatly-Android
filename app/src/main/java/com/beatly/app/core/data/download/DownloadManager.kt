@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -44,9 +45,10 @@ class DownloadManager internal constructor(
     private val downloadRepository: DownloadRepository,
     private val scope: CoroutineScope,
 ) {
-    private val active = MutableStateFlow<Map<String, DownloadProgress>>(emptyMap())
+    private val active = MutableStateFlow<Map<String, TrackDownloadUi>>(emptyMap())
     private val completedIds = MutableStateFlow<Set<String>>(emptySet())
     private val jobs = ConcurrentHashMap<String, Job>()
+    private val notifications = DownloadNotifications(context)
 
     val states: StateFlow<Map<String, TrackDownloadUi>> =
         combine(completedIds, active) { done, inProgress -> buildStates(done, inProgress) }
@@ -63,26 +65,23 @@ class DownloadManager internal constructor(
 
     fun download(track: Track, type: DownloadType = DownloadType.INTERNAL) {
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            active.update { it + (track.id to DownloadProgress(track.id, DownloadState.QUEUED)) }
+            report(track, DownloadPhase.PREPARING)
             try {
                 val message = withContext(Dispatchers.IO) { save(track, type) }
+                completedIds.update { it + track.id }
                 active.update { it - track.id }
+                notifications.finished(track, message)
                 notify(message)
             } catch (cancelled: CancellationException) {
                 active.update { it - track.id }
+                notifications.cancel(track.id)
                 throw cancelled
             } catch (error: Exception) {
                 Log.e(TAG, "Fallo al descargar ${track.id}", error)
-                active.update {
-                    it + (
-                        track.id to DownloadProgress(
-                            trackId = track.id,
-                            state = DownloadState.FAILED,
-                            error = error.message ?: "No se pudo descargar",
-                        )
-                        )
-                }
-                notify("No se pudo descargar «${track.title}»: ${error.message ?: "inténtalo de nuevo"}")
+                val message = error.message ?: "No se pudo descargar"
+                active.update { it + (track.id to TrackDownloadUi.Failed(message)) }
+                notifications.finished(track, message)
+                notify("No se pudo guardar «${track.title}». $message")
             }
         }
         if (jobs.putIfAbsent(track.id, job) == null) {
@@ -95,7 +94,6 @@ class DownloadManager internal constructor(
 
     fun cancel(trackId: String) {
         jobs[trackId]?.cancel()
-        active.update { it - trackId }
     }
 
     fun remove(trackId: String) {
@@ -104,6 +102,7 @@ class DownloadManager internal constructor(
             val download = downloadRepository.observeDownload(trackId).first()
             download?.filePath?.let { path -> deleteStored(path) }
             downloadRepository.removeDownload(trackId)
+            notifications.cancel(trackId)
             active.update { it - trackId }
         }
     }
@@ -137,26 +136,26 @@ class DownloadManager internal constructor(
                 ?: previous?.filePath
             if (!copyExisting(savedUri, audio)) {
                 saveAudio(track.copy(localUri = null), audio) { fraction ->
-                    active.update {
-                        it + (track.id to DownloadProgress(track.id, DownloadState.DOWNLOADING, fraction))
-                    }
+                    report(track, DownloadPhase.TRANSFERRING, fraction)
                 }
             }
             val format = formatOf(audio) ?: run {
                 audio = File(work, "audio-alternative")
-                alternativeAudio(track.copy(localUri = null), audio)
+                alternativeAudio(track.copy(localUri = null), audio) { report(track, DownloadPhase.TRANSFERRING, it) }
                     ?: throw IOException("Esta fuente no permite guardar la canción")
             }
 
-            trackCovers.saveIfMissing(track, audio)
-            val cover = covers.read(track.id)
+            var embeddedCover = false
             val path = if (type == DownloadType.LOCAL) {
-                val file = prepareMp3(work, audio, track, cover ?: throw IOException(
-                    "No se pudo obtener la portada de esta canción. Vuelve a intentarlo con conexión",
-                ))
+                report(track, DownloadPhase.COVER)
+                saveCover(track, audio)
+                val cover = covers.read(track.id)
+                embeddedCover = cover != null
+                val file = prepareMp3(work, audio, track, cover)
                 currentCoroutineContext().ensureActive()
                 publishToMusicLibrary(file, displayFileName(track, AudioFormat.MP3.extension), AudioFormat.MP3.mime, track)
             } else {
+                report(track, DownloadPhase.SAVING)
                 val destination = File(File(context.filesDir, INTERNAL_DIR), "${work.name}.${format.extension}")
                 move(audio, destination)
                 Uri.fromFile(destination).toString()
@@ -177,8 +176,12 @@ class DownloadManager internal constructor(
                 }
                 previous?.filePath?.takeIf { it != path }?.let(::deleteStored)
             }
-            return if (type == DownloadType.LOCAL) "«${track.title}» guardada como MP3 con portada en Música/Beatly"
-            else "«${track.title}» descargada en Beatly"
+            if (type == DownloadType.INTERNAL) {
+                scope.launch(Dispatchers.IO) { saveCover(track.copy(localUri = path)) }
+                return "«${track.title}» disponible sin conexión en Beatly"
+            }
+            return if (embeddedCover) "MP3 con portada guardado en Música/Beatly"
+            else "MP3 guardado en Música/Beatly. Portada no disponible"
         } finally {
             work.deleteRecursively()
         }
@@ -209,11 +212,23 @@ class DownloadManager internal constructor(
         }
     }
 
-    private suspend fun prepareMp3(work: File, audio: File, track: Track, cover: ByteArray): File {
+    private suspend fun saveCover(track: Track, audio: File? = null) {
+        try {
+            withTimeoutOrNull(12_000) { trackCovers.saveIfMissing(track, audio) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w(TAG, "No se pudo guardar la portada de ${track.id}", error)
+        }
+    }
+
+    private suspend fun prepareMp3(work: File, audio: File, track: Track, cover: ByteArray?): File {
         val mp3 = if (AudioTagger.isMp3(audio)) audio else File(work, "converted.mp3").also {
-            Mp3Transcoder.convert(audio, it)
+            report(track, DownloadPhase.CONVERTING)
+            Mp3Transcoder.convert(audio, it) { fraction -> report(track, DownloadPhase.CONVERTING, fraction) }
         }
         if (!AudioTagger.isMp3(mp3)) throw IOException("La conversión no produjo un archivo MP3 válido")
+        report(track, DownloadPhase.SAVING)
         val tagged = File(work, "tagged.mp3")
         if (!AudioTagger.tag(AudioFormat.MP3, mp3, tagged, AudioTags(track.title, track.artist, track.album, cover))) {
             throw IOException("No se pudo incrustar la portada")
@@ -221,11 +236,13 @@ class DownloadManager internal constructor(
         return tagged
     }
 
-    private suspend fun alternativeAudio(track: Track, destination: File): AudioFormat? = try {
+    private suspend fun alternativeAudio(
+        track: Track,
+        destination: File,
+        progress: (Float?) -> Unit,
+    ): AudioFormat? = try {
         if (audioCache.refresh(track)) {
-            // Sin esto se volvería a leer de la caché el mismo audio que no sirvió.
-            audioCache.invalidate(track.id)
-            audioCache.save(track, destination)
+            audioCache.save(track, destination, skipCache = true, progress = progress)
             formatOf(destination)
         } else {
             null
@@ -342,29 +359,29 @@ class DownloadManager internal constructor(
 
     private fun buildStates(
         done: Set<String>,
-        inProgress: Map<String, DownloadProgress>,
+        inProgress: Map<String, TrackDownloadUi>,
     ): Map<String, TrackDownloadUi> {
         val result = HashMap<String, TrackDownloadUi>(done.size + inProgress.size)
         done.forEach { id -> result[id] = TrackDownloadUi.Downloaded }
-        inProgress.forEach { (id, progress) ->
-            result[id] = when (progress.state) {
-                DownloadState.QUEUED -> TrackDownloadUi.Downloading(0f)
-                DownloadState.DOWNLOADING -> TrackDownloadUi.Downloading(progress.progress)
-                DownloadState.COMPLETED -> TrackDownloadUi.Downloaded
-                DownloadState.FAILED -> TrackDownloadUi.Failed(progress.error)
-            }
-        }
+        result.putAll(inProgress)
         return result
     }
 
-    private suspend fun saveAudio(track: Track, file: File, progress: (Float) -> Unit) {
+    private fun report(track: Track, phase: DownloadPhase, fraction: Float? = null) {
+        val state = TrackDownloadUi.Downloading(phase, fraction?.let { (it * 100).toInt().coerceIn(0, 99) })
+        if (active.value[track.id] == state) return
+        active.update { it + (track.id to state) }
+        notifications.progress(track, state)
+    }
+
+    private suspend fun saveAudio(track: Track, file: File, progress: (Float?) -> Unit) {
         try {
-            audioCache.save(track, file, progress)
+            audioCache.save(track, file, progress = progress)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: IOException) {
             if (!audioCache.refresh(track)) throw error
-            audioCache.save(track, file, progress)
+            audioCache.save(track, file, skipCache = true, progress = progress)
         }
     }
 
