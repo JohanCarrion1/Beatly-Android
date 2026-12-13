@@ -40,3 +40,10 @@
 # DataStore
 -dontwarn androidx.datastore.**
 -keep class androidx.datastore.** { *; }
+
+# Rhino's optional desktop JavaBeans converter is unused by NewPipe's safe JS scopes.
+-dontwarn java.beans.BeanDescriptor
+-dontwarn java.beans.BeanInfo
+-dontwarn java.beans.IntrospectionException
+-dontwarn java.beans.Introspector
+-dontwarn java.beans.PropertyDescriptor

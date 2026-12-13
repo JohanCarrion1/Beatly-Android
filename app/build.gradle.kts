@@ -137,6 +137,11 @@ android {
     }
 }
 
+// NewPipe invokes Rhino directly. The optional desktop JSR-223 service needs javax.script.
+configurations.matching { it.name == "releaseRuntimeClasspath" }.configureEach {
+    exclude(group = "org.mozilla", module = "rhino-engine")
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_17)
