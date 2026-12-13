@@ -12,6 +12,7 @@ import android.widget.Toast
 import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.DownloadRepository
+import com.beatly.app.core.player.NoAudioException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -396,7 +397,7 @@ class DownloadManager internal constructor(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: IOException) {
-            if (!audioCache.refresh(track)) throw error
+            if (error is NoAudioException || !audioCache.refresh(track)) throw error
             audioCache.save(track, file, skipCache = true, progress = progress)
         }
     }

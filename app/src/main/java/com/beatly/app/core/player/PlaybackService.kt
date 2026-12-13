@@ -273,12 +273,16 @@ class PlaybackService : MediaSessionService() {
                 throw cancelled
             } catch (error: Exception) {
                 android.util.Log.w("BeatlyArtwork", "No se pudo guardar la portada de ${track.id}", error)
-                null
+                return@launch
             } ?: return@launch
             val current = player.currentMediaItem ?: return@launch
-            if (current.mediaId != item.mediaId || current.localConfiguration != item.localConfiguration) return@launch
+            if (current.mediaId != item.mediaId || current.localConfiguration != item.localConfiguration) {
+                return@launch
+            }
             val uri = saved.toUri()
-            if (current.mediaMetadata.artworkUri == uri && current.mediaMetadata.artworkData == null) return@launch
+            if (current.mediaMetadata.artworkUri == uri && current.mediaMetadata.artworkData == null) {
+                return@launch
+            }
             val metadata = current.mediaMetadata.buildUpon().setArtworkData(null, null).setArtworkUri(uri).build()
             // A metadata-only update keeps the same media source and playback position.
             player.replaceMediaItem(player.currentMediaItemIndex, current.buildUpon().setMediaMetadata(metadata).build())
@@ -399,6 +403,8 @@ class PlaybackService : MediaSessionService() {
     override fun onDestroy() {
         sleepTimer.detach()
         scope.cancel()
+        recovery.state.value = null
+        audioCache.clearPlaybackOverrides()
         mediaSession?.run {
             player.release()
             release()
