@@ -6,6 +6,7 @@ import com.beatly.app.core.player.SleepTimer
 import com.beatly.app.core.recommendation.DataStoreTasteStore
 import com.beatly.app.core.recommendation.RecommendationEngine
 import com.beatly.app.core.recommendation.TasteStore
+import com.beatly.app.feature.player.presentation.PlayerInfoViewModel
 import com.beatly.app.feature.player.presentation.PlayerViewModel
 import com.beatly.app.feature.player.presentation.TrackMenuViewModel
 import org.koin.android.ext.koin.androidContext
@@ -21,5 +22,6 @@ val playerModule = module {
     single { PlayerConnection(androidContext(), get(), get(), get()) }
     single { SleepTimer() }
     viewModel { PlayerViewModel(get(), get(), get(), get(), get()) }
+    viewModel { PlayerInfoViewModel(get(), get(), get(), get()) }
     viewModel { TrackMenuViewModel(get(), get(), get(), get()) }
 }

@@ -1,6 +1,6 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.23** (código Android **24**), preparada sobre la rama
+La versión actual es **1.1.33** (código Android **34**), preparada sobre la rama
 `claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
 `version.properties` es la única fuente de versión para Gradle y Actions.
 
@@ -12,6 +12,12 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.33
+
+- Reproductor estilo Spotify: al hacer scroll aparecen tarjetas ordenadas de Letra, A continuación, Acerca del artista (foto, fans y biografía), Créditos, Más del artista y Canciones similares.
+- Conserva Me gusta, añadir a playlist, velocidad, temporizador y las pestañas Cola, Letra y Similares.
+- Sin "Eventos en vivo": no hay una fuente gratuita y legal de conciertos.
 
 ## 1.1.23
 

@@ -71,6 +71,10 @@ fun PlayerScreen(
     onPlaybackSpeed: (Float) -> Unit,
     loadRelated: suspend (Track) -> List<Track>,
     onPlayRelated: (Track, List<Track>) -> Unit,
+    info: PlayerInfo = PlayerInfo(),
+    onOpenArtist: (String) -> Unit = {},
+    onOpenAlbum: (String) -> Unit = {},
+    onPlayMore: (Track, List<Track>, String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -305,19 +309,21 @@ fun PlayerScreen(
                 PlayerTab("Similares", { showRelated = true }, state.currentTrack != null, Modifier.weight(1f))
             }
 
-            lyrics?.lines?.getOrNull(active)?.text?.takeIf(String::isNotBlank)?.let { line ->
-                Surface(
-                    onClick = { showLyrics = true },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                ) {
-                    Text(
-                        line, Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            val preview = lyrics?.lines?.let { all ->
+                val from = if (active >= 0) active else 0
+                all.drop(from).take(3).map { it.text }.filter { it.isNotBlank() }
+            }.orEmpty()
+            PlayerInfoSection(
+                state = state,
+                info = info,
+                lyricPreview = preview,
+                onOpenLyrics = { showLyrics = true },
+                onOpenQueue = onQueueClick,
+                onOpenArtist = onOpenArtist,
+                onOpenAlbum = onOpenAlbum,
+                onShowSimilar = { showRelated = true },
+                onPlayMore = onPlayMore,
+            )
         }
     }
 

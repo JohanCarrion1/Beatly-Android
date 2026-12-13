@@ -313,6 +313,9 @@ fun MainScreen(modifier: Modifier = Modifier) {
             }
             composable(BeatlyDestinations.PLAYER) {
                 val sleepTimer by playerViewModel.sleepTimerState.collectAsStateWithLifecycle()
+                val playerInfoViewModel: com.beatly.app.feature.player.presentation.PlayerInfoViewModel = koinViewModel()
+                val playerInfo by playerInfoViewModel.info.collectAsStateWithLifecycle()
+                LaunchedEffect(playerState.currentTrack?.id) { playerInfoViewModel.load(playerState.currentTrack) }
                 PlayerScreen(
                     sleepTimer = sleepTimer,
                     onStartSleepTimer = playerViewModel::startSleepTimer,
@@ -339,6 +342,10 @@ fun MainScreen(modifier: Modifier = Modifier) {
                     onPlaybackSpeed = playerViewModel::setPlaybackSpeed,
                     loadRelated = playerViewModel::relatedSongs,
                     onPlayRelated = playerViewModel::playRelated,
+                    info = playerInfo,
+                    onOpenArtist = { id -> navController.navigate(BeatlyDestinations.artist(id)) },
+                    onOpenAlbum = { id -> navController.navigate(BeatlyDestinations.album(id)) },
+                    onPlayMore = playerInfoViewModel::playMore,
                 )
             }
             composable(BeatlyDestinations.QUEUE) {
