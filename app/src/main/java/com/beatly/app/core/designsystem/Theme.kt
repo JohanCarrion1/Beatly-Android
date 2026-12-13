@@ -5,6 +5,7 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 private val BeatlyColorScheme = darkColorScheme(
     primary = Primary,
@@ -13,6 +14,8 @@ private val BeatlyColorScheme = darkColorScheme(
     onPrimaryContainer = OnPrimary,
     secondary = Secondary,
     onSecondary = Background,
+    secondaryContainer = lerp(Surface, Primary, 0.2f),
+    onSecondaryContainer = Secondary,
     tertiary = Secondary,
     onTertiary = Background,
     background = Background,
@@ -27,6 +30,7 @@ private val BeatlyColorScheme = darkColorScheme(
     surfaceContainerHigh = SurfaceVariant,
     surfaceContainerHighest = SurfaceVariant,
     outline = OnSurfaceVariant,
+    outlineVariant = Divider,
     error = Error,
     onError = Color.Black,
 )

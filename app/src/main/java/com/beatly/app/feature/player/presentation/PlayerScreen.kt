@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -92,8 +91,8 @@ fun PlayerScreen(
     }
     val active = lyrics?.activeIndex(state.positionMs) ?: -1
     val coverTint = rememberDominantColor(state.artworkUrl)
-    val blueBackground = lerp(Background, Primary, 0.19f)
-    val playerTop = coverTint?.let { lerp(blueBackground, it, 0.05f) } ?: blueBackground
+    val tintedBackground = lerp(Background, Primary, 0.19f)
+    val playerTop = coverTint?.let { lerp(tintedBackground, it, 0.05f) } ?: tintedBackground
     val openMenu = LocalTrackMenu.current
     // While dragging, the bar follows the finger and seeks once on release.
     var dragged by remember(state.mediaId) { mutableStateOf<Float?>(null) }
@@ -229,12 +228,13 @@ fun PlayerScreen(
                         },
                         enabled = state.hasCurrent && state.durationMs > 0L,
                         modifier = Modifier.fillMaxWidth(),
-                        thumb = { Box(Modifier.size(12.dp).background(Primary, CircleShape)) },
+                        // Reserve the thumb's travel in Slider, then draw it on the track's axis.
+                        thumb = { Spacer(Modifier.size(SeekThumbDiameter)) },
                         track = { slider ->
-                            Canvas(Modifier.fillMaxWidth().height(4.dp)) {
+                            Canvas(Modifier.fillMaxWidth().height(SeekThumbDiameter)) {
                                 val rtl = layoutDirection == LayoutDirection.Rtl
                                 val start = Offset(if (rtl) size.width else 0f, center.y)
-                                val stroke = size.height
+                                val stroke = 4.dp.toPx()
                                 fun end(fraction: Float) = Offset(
                                     size.width * if (rtl) 1f - fraction else fraction,
                                     center.y,
@@ -243,9 +243,11 @@ fun PlayerScreen(
                                 if (buffered > 0f) {
                                     drawLine(OnSurfaceVariant.copy(alpha = 0.50f), start, end(buffered), stroke, StrokeCap.Round)
                                 }
+                                val thumbCenter = end(slider.value)
                                 if (slider.value > 0f) {
-                                    drawLine(Primary, start, end(slider.value), stroke, StrokeCap.Round)
+                                    drawLine(Primary, start, thumbCenter, stroke, StrokeCap.Round)
                                 }
+                                drawCircle(Primary, radius = size.height / 2f, center = thumbCenter)
                             }
                         },
                     )
@@ -393,6 +395,8 @@ fun PlayerScreen(
         onDownload(type)
     }
 }
+
+private val SeekThumbDiameter = 12.dp
 
 private fun Float.speedLabel(): String =
     toString().removeSuffix(".0").replace('.', ',')

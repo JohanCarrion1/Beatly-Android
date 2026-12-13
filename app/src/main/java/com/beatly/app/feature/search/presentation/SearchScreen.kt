@@ -20,8 +20,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Search
-import com.beatly.app.core.designsystem.Secondary
-import com.beatly.app.core.designsystem.component.MusicSectionBanner
 import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.CircularProgressIndicator
@@ -46,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.OnSurfaceVariant
 import com.beatly.app.core.designsystem.Primary
+import com.beatly.app.core.designsystem.Secondary
 import com.beatly.app.core.designsystem.SurfaceVariant
 import com.beatly.app.core.designsystem.component.ChipRow
 import com.beatly.app.core.designsystem.component.EmptyState
@@ -99,7 +98,6 @@ fun SearchScreen(
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
-        MusicSectionBanner("Buscar", Icons.Outlined.Search, Secondary)
         TextField(
             value = uiState.query,
             onValueChange = viewModel::onQueryChange,

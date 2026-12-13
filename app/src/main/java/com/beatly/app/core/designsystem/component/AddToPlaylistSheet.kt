@@ -79,7 +79,7 @@ fun AddToPlaylistSheet(
                     PlaylistChoice("Nueva playlist", Primary, isCreate = true) { creating = true }
                 }
                 items(playlists, key = { it.id }) { playlist ->
-                    val accents = listOf(Secondary, Primary, Color(0xFF76CBFF))
+                    val accents = listOf(Secondary, Primary)
                     val accent = accents[Math.floorMod(playlist.name.hashCode(), accents.size)]
                     PlaylistChoice(playlist.name, accent, isCreate = false) { onSelect(playlist.id) }
                 }

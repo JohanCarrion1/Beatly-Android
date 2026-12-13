@@ -60,6 +60,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -335,7 +336,7 @@ private fun CollectionCard(
     Column(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
             .clip(shape)
-            .background(Brush.horizontalGradient(listOf(Color(0xFF143B61), colors.surface)))
+            .background(Brush.horizontalGradient(listOf(lerp(colors.surface, colors.primary, 0.25f), colors.surface)))
             .border(1.dp, colors.primary.copy(alpha = 0.30f), shape)
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
