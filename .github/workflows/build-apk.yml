@@ -12,6 +12,11 @@ on:
         required: false
         default: false
         type: boolean
+      private_signing:
+        description: 'Compilar con la clave privada del entorno beatly-release'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write
@@ -24,6 +29,7 @@ concurrency:
 jobs:
   apk:
     name: Verificar y compilar Beatly
+    if: github.event_name != 'workflow_dispatch' || !inputs.private_signing
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -58,6 +64,7 @@ jobs:
           python3 ci/verify_apk.py app/build/outputs/apk/debug/app-debug.apk
           mkdir -p dist-apk
           cp app/build/outputs/apk/debug/app-debug.apk "dist-apk/Beatly-$BEATLY_VERSION.apk"
+          (cd dist-apk && sha256sum *.apk > SHA256SUMS.txt)
       - name: APK descargable
         id: artefacto
         if: github.event_name != 'pull_request'
@@ -65,7 +72,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Beatly-${{ env.BEATLY_VERSION }}-APK
-          path: dist-apk/*.apk
+          path: dist-apk/
           if-no-files-found: error
           retention-days: 7
       # El espacio de artefactos de la cuenta se agota; Releases no cuenta para esa cuota.
@@ -80,4 +87,58 @@ jobs:
             gh release create "$release_tag" --target "$GITHUB_SHA" --prerelease \
               --title "Beatly $BEATLY_VERSION" --notes "APK completo de Beatly $BEATLY_VERSION."
           fi
-          gh release upload "$release_tag" "dist-apk/Beatly-$BEATLY_VERSION.apk" --clobber
+          gh release upload "$release_tag" "dist-apk/Beatly-$BEATLY_VERSION.apk" dist-apk/SHA256SUMS.txt --clobber
+
+  private-apk:
+    name: Compilar Beatly con firma privada
+    if: github.event_name == 'workflow_dispatch' && inputs.private_signing
+    environment: beatly-release
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Verificar versiones
+        run: python3 scripts/version.py --github-env
+      - name: Compilar y verificar firma de publicación
+        shell: bash
+        env:
+          BEATLY_RELEASE_KEYSTORE_B64: ${{ secrets.BEATLY_RELEASE_KEYSTORE_B64 }}
+          BEATLY_KEYSTORE_PASSWORD: ${{ secrets.BEATLY_RELEASE_STORE_PASSWORD }}
+          BEATLY_KEY_ALIAS: ${{ secrets.BEATLY_RELEASE_KEY_ALIAS }}
+          BEATLY_KEY_PASSWORD: ${{ secrets.BEATLY_RELEASE_KEY_PASSWORD }}
+          BEATLY_RELEASE_CERTIFICATE_SHA256: ${{ vars.BEATLY_RELEASE_CERTIFICATE_SHA256 }}
+        run: |
+          set -euo pipefail
+          for binding in BEATLY_RELEASE_KEYSTORE_B64 BEATLY_KEYSTORE_PASSWORD BEATLY_KEY_ALIAS BEATLY_KEY_PASSWORD BEATLY_RELEASE_CERTIFICATE_SHA256; do
+            if [[ -z "${!binding}" ]]; then
+              echo "::error::Falta configurar $binding en el entorno beatly-release."
+              exit 1
+            fi
+          done
+          umask 077
+          export BEATLY_KEYSTORE_PATH="$(mktemp "$RUNNER_TEMP/beatly-release.XXXXXX")"
+          trap 'rm -f "$BEATLY_KEYSTORE_PATH"' EXIT
+          printf '%s' "$BEATLY_RELEASE_KEYSTORE_B64" | base64 --decode > "$BEATLY_KEYSTORE_PATH"
+          unset BEATLY_RELEASE_KEYSTORE_B64
+          ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease --console=plain
+          python3 ci/verify_apk.py --production app/build/outputs/apk/release/app-release.apk
+          mkdir -p dist-apk
+          cp app/build/outputs/apk/release/app-release.apk "dist-apk/Beatly-$BEATLY_VERSION-Release.apk"
+          (cd dist-apk && sha256sum *.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Beatly-${{ env.BEATLY_VERSION }}-Release
+          path: dist-apk/
+          if-no-files-found: error

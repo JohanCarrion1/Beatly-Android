@@ -48,11 +48,28 @@ Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir músi
 ./gradlew :app:assembleDebug
 ```
 
-Release (minificado, sin firma):
+Release local minificado y sin firma por defecto:
 
 ```
 ./gradlew :app:assembleRelease
 ```
+
+### Firma de los APK en GitHub Actions
+
+La compilación de compatibilidad usa el certificado de depuración histórico para que Android
+pueda actualizar las instalaciones existentes. GitHub Releases publica su APK y el archivo
+`SHA256SUMS.txt` de la misma ejecución. La clave de compatibilidad está en el repositorio.
+
+Para generar un APK de producción, configura el entorno protegido `beatly-release` en GitHub con
+los secretos `BEATLY_RELEASE_KEYSTORE_B64`, `BEATLY_RELEASE_STORE_PASSWORD`,
+`BEATLY_RELEASE_KEY_ALIAS` y `BEATLY_RELEASE_KEY_PASSWORD`. Registra la huella pública de esa
+clave en la variable del entorno `BEATLY_RELEASE_CERTIFICATE_SHA256`. Ejecuta el flujo
+**Beatly - APK verificado** con `private_signing` activado desde una rama de confianza. Actions
+verifica la huella y entrega el APK de producción como artefacto para revisión.
+
+Una instalación con el certificado de depuración requiere una migración para pasar al certificado
+privado. Prepara una copia de la biblioteca y los archivos que el usuario deba conservar antes de
+cambiar el certificado en el canal de distribución.
 
 ## Estado
 
