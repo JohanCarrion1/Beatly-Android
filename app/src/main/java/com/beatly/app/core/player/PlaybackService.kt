@@ -51,6 +51,7 @@ class PlaybackService : MediaSessionService() {
     private val musicRepository: MusicRepository by inject()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audioCache: AudioCache by inject()
+    private val recovery: PlaybackRecovery by inject()
     private val trackCovers: TrackCovers by inject()
     private var coverJob: Job? = null
     private val resolvedUrls get() = audioCache.resolvedUrls
@@ -122,11 +123,16 @@ class PlaybackService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) skippedInARow = 0
+                if (playbackState == Player.STATE_READY) {
+                    skippedInARow = 0
+                    recovery.state.value = null
+                }
             }
 
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
                 playbackGeneration++
+                recovery.state.value = null
+                audioCache.clearPlaybackOverrides()
                 coverJob?.cancel()
                 updateArtwork(player)
                 refreshJob?.cancel()
@@ -173,18 +179,21 @@ class PlaybackService : MediaSessionService() {
                     ?: item.localConfiguration?.uri?.toString()?.let(PlaybackRequest::decode)
                 val title = known?.title ?: item.mediaMetadata.title?.toString().orEmpty()
                 val exhausted = generateSequence<Throwable>(error) { it.cause }.any { it is NoAudioException }
+                if (!isOnline()) {
+                    recovery.state.value = PlaybackRecovery.Status(item.mediaId, "Sin conexión. Prueba una canción guardada.")
+                    return
+                }
                 // Resolution already tried every source (or the error is not about the stream):
                 // moving on beats freezing the queue. Offline, keep the song so it can be retried.
                 if (exhausted || !error.isRecoverableAudioError() || known == null) {
                     android.util.Log.w("BeatlyPlayer", "No se pudo reproducir \"$title\": ${error.errorCodeName}")
-                    if (isOnline()) skipUnavailable(player, title)
+                    finishFailedPlayback(player, title)
                     return
                 }
-                if (!isOnline()) return
                 val track = known
                 val attempt = retryCounts.merge(track.id, 1, Int::plus) ?: return
                 if (attempt > MAX_ALTERNATE_STREAMS) {
-                    skipUnavailable(player, track.title)
+                    finishFailedPlayback(player, track.title)
                     return
                 }
                 val failedUrl = resolvedUrls.remove(track.id)
@@ -198,24 +207,34 @@ class PlaybackService : MediaSessionService() {
                 LogPlayback.retry(track, error, attempt)
                 val position = player.currentPosition
                 val generation = playbackGeneration
+                recovery.state.value = PlaybackRecovery.Status(track.id)
+                refreshJob?.cancel()
                 refreshJob = scope.launch {
                     cacheJob?.cancel()
                     withTimeoutOrNull(CACHE_STOP_TIMEOUT_MS) { cacheJob?.join() }
                     if (connectionDropped) delay(RECONNECT_DELAY_MS)
-                    val playable = musicRepository.resolvePlayable(
-                        track,
-                        forceRefresh = !connectionDropped,
-                        excludedAudioUrls = excluded,
-                    )
+                    val playable = try {
+                        musicRepository.resolvePlayable(
+                            track,
+                            forceRefresh = !connectionDropped,
+                            excludedAudioUrls = excluded,
+                        )
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        android.util.Log.w("BeatlyPlayer", "Falló la búsqueda de otra fuente", error)
+                        null
+                    }
                     if (playbackGeneration != generation || player.currentMediaItem?.mediaId != track.id) {
                         return@launch
                     }
-                    if (playable.audioUrl.isBlank() && playable.localUri.isNullOrBlank()) {
-                        if (isOnline()) skipUnavailable(player, track.title)
+                    if (playable == null || playable.audioUrl.isBlank() && playable.localUri.isNullOrBlank()) {
+                        finishFailedPlayback(player, track.title)
                         return@launch
                     }
                     // Keep what is already cached only when the very same link is being resumed.
                     if (!connectionDropped || playable.audioUrl != failedUrl) audioCache.invalidate(track.id)
+                    audioCache.useForPlayback(playable)
                     player.seekTo(position)
                     player.prepare()
                 }
@@ -347,8 +366,14 @@ class PlaybackService : MediaSessionService() {
         return capabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    private fun skipUnavailable(player: Player, title: String) {
-        if (!player.playWhenReady || !player.hasNextMediaItem() || skippedInARow >= MAX_SKIPS_IN_A_ROW) return
+    private fun finishFailedPlayback(player: Player, title: String) {
+        if (!isOnline() || !player.playWhenReady || !player.hasNextMediaItem() || skippedInARow >= MAX_SKIPS_IN_A_ROW) {
+            val trackId = player.currentMediaItem?.mediaId ?: return
+            val message = if (isOnline()) "No encontramos audio completo para esta canción."
+            else "Sin conexión. Prueba una canción guardada."
+            recovery.state.value = PlaybackRecovery.Status(trackId, message)
+            return
+        }
         skippedInARow++
         android.widget.Toast.makeText(
             this,
@@ -399,6 +424,7 @@ class PlaybackService : MediaSessionService() {
             errorCodeName.startsWith("ERROR_CODE_PARSING_") || errorCode in setOf(
             PlaybackException.ERROR_CODE_DECODING_FAILED,
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
         )
 
     private object LogPlayback {

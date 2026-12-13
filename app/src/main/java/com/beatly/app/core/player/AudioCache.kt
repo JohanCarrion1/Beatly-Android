@@ -6,6 +6,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.CacheDataSource
@@ -32,6 +33,11 @@ class NoAudioException(message: String) : IOException(message)
 @androidx.annotation.OptIn(UnstableApi::class)
 class AudioCache(context: Context, private val repository: MusicRepository) {
     private val requests = ConcurrentHashMap<String, Track>()
+    private val manualTransfers = ConcurrentHashMap.newKeySet<String>()
+    private val prefetchWriters = ConcurrentHashMap<String, CacheWriter>()
+    private val playbackOverrides = ConcurrentHashMap<String, Track>()
+    private val downloadUrls = ConcurrentHashMap<String, String>()
+    private val downloadOverrides = ConcurrentHashMap<String, Track>()
     val resolvedUrls = ConcurrentHashMap<String, String>()
     val resolvedArtworkUrls = ConcurrentHashMap<String, String>()
     private val cache = SimpleCache(
@@ -44,16 +50,28 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
         .setAllowCrossProtocolRedirects(true)
         .setConnectTimeoutMs(15_000).setReadTimeoutMs(30_000)
         .setDefaultRequestProperties(mapOf("Accept" to "*/*"))
-    private val upstream = ResolvingDataSource.Factory(DefaultDataSource.Factory(context, http)) { spec ->
-        val track = PlaybackRequest.decode(spec.uri.toString()) ?: spec.key?.let { requests[it] }
-        if (track == null) spec else {
-            val playable = runBlocking { repository.resolvePlayable(track) }
-            if (playable.localUri.isNullOrBlank() && (playable.audioUrl.isBlank() || playable.previewOnly)) throw NoAudioException("No se encontró audio completo para ${track.title}")
-            resolvedUrls[track.id] = playable.audioUrl
-            playable.artworkUrl?.takeIf { it.isNotBlank() }?.let { resolvedArtworkUrls[track.id] = it }
-            spec.withUri((playable.localUri ?: playable.audioUrl).toUri())
+    private val upstream = upstreamFactory(context, playback = true)
+    private val downloadUpstream = upstreamFactory(context, playback = false)
+
+    private fun upstreamFactory(context: Context, playback: Boolean) =
+        ResolvingDataSource.Factory(DefaultDataSource.Factory(context, http)) { spec ->
+            val track = PlaybackRequest.decode(spec.uri.toString()) ?: spec.key?.let { requests[it] }
+            if (track == null) spec else {
+                val playable = (if (playback) playbackOverrides[track.id] else downloadOverrides.remove(track.id))
+                    ?: runBlocking { repository.resolvePlayable(track) }
+                if (playable.localUri.isNullOrBlank() && (playable.audioUrl.isBlank() || playable.previewOnly)) {
+                    throw NoAudioException("No se encontró audio completo para ${track.title}")
+                }
+                val uri = playable.localUri ?: playable.audioUrl
+                if (playback) resolvedUrls[track.id] = uri else downloadUrls[track.id] = uri
+                playable.artworkUrl?.takeIf { it.isNotBlank() }?.let { resolvedArtworkUrls[track.id] = it }
+                spec.withUri(uri.toUri())
+            }
         }
-    }
+
+    fun useForPlayback(track: Track) { playbackOverrides[track.id] = track }
+
+    fun clearPlaybackOverrides() { playbackOverrides.clear() }
     // Cache is outside resolution: cached bytes never need a network lookup.
     // Playback never waits for the background copy: while that holds a piece, stream from network.
     val factory: CacheDataSource.Factory = cacheFactory(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
@@ -76,9 +94,10 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
         .setFlags(flags)
 
     suspend fun refresh(track: Track): Boolean {
-        val previous = resolvedUrls[track.id]
+        val previous = downloadUrls[track.id]
         val playable = repository.resolvePlayable(track, forceRefresh = true, excludedAudioUrls = previous?.let(::setOf).orEmpty())
         if (playable.audioUrl.isBlank() && playable.localUri.isNullOrBlank()) return false
+        downloadOverrides[track.id] = playable
         return true
     }
 
@@ -92,7 +111,13 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
     suspend fun invalidate(trackId: String) = withContext(Dispatchers.IO) { cache.removeResource(trackId) }
 
     suspend fun prefetch(track: Track) = runInterruptible(Dispatchers.IO) {
-        CacheWriter(prefetchFactory.createDataSource(), sourceSpec(track), null, null).cache()
+        val writer = CacheWriter(prefetchFactory.createDataSource(), sourceSpec(track), null, null)
+        if (track.id in manualTransfers || prefetchWriters.putIfAbsent(track.id, writer) != null) return@runInterruptible
+        try {
+            if (track.id !in manualTransfers) writer.cache()
+        } finally {
+            prefetchWriters.remove(track.id, writer)
+        }
     }
 
     suspend fun save(
@@ -103,6 +128,8 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
     ) = withContext(Dispatchers.IO) {
         destination.parentFile?.mkdirs()
         val temp = File(destination.parentFile, "${destination.name}.part")
+        manualTransfers.add(track.id)
+        prefetchWriters[track.id]?.cancel()
         try {
             var copiedCache = false
             if (!skipCache && isCached(track.id)) {
@@ -113,7 +140,7 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
                     currentCoroutineContext().ensureActive()
                 }
             }
-            if (!copiedCache) copy(upstream.createDataSource(), sourceSpec(track), temp, progress)
+            if (!copiedCache) copy(downloadUpstream.createDataSource(), sourceSpec(track), temp, progress)
             currentCoroutineContext().ensureActive()
             if (!temp.renameTo(destination)) {
                 temp.copyTo(destination, overwrite = true)
@@ -121,6 +148,7 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
             }
         } finally {
             temp.delete()
+            manualTransfers.remove(track.id)
         }
     }
 
@@ -128,29 +156,54 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
         DataSpec.Builder().setUri(PlaybackRequest.encode(track)).setKey(track.id).build()
 
     private suspend fun copy(
-        source: androidx.media3.datasource.DataSource,
+        source: DataSource,
         spec: DataSpec,
         target: File,
         progress: (Float?) -> Unit,
     ) {
+        var reading = source
         try {
             progress(null)
-            val total = source.open(spec)
+            val total = reading.open(spec)
+            val uri = reading.uri?.takeIf { it.scheme == "https" || it.scheme == "http" }
+            var validator = reading.header("ETag")?.takeIf { it.length >= 2 && it.first() == '"' && it.last() == '"' }
             var written = 0L
             target.outputStream().buffered().use { output ->
                 val buffer = ByteArray(64 * 1024)
                 while (total <= 0 || written < total) {
                     currentCoroutineContext().ensureActive()
-                    val count = source.read(buffer, 0, buffer.size)
-                    if (count == -1) break
-                    output.write(buffer, 0, count)
-                    written += count
-                    if (total > 0) progress((written.toFloat() / total).coerceIn(0f, 1f))
+                    val count = try {
+                        reading.read(buffer, 0, buffer.size)
+                    } catch (error: IOException) {
+                        if (uri == null || validator == null || written !in 1 until total) throw error
+                        -1
+                    }
+                    if (count >= 0) {
+                        output.write(buffer, 0, count)
+                        written += count
+                        if (total > 0) progress((written.toFloat() / total).coerceIn(0f, 1f))
+                        continue
+                    }
+                    val originalEtag = validator
+                    if (uri == null || originalEtag == null || written !in 1 until total) break
+                    validator = null
+                    reading.close()
+                    reading = http.createDataSource()
+                    reading.open(
+                        DataSpec.Builder().setUri(uri).setPosition(written).setLength(total - written)
+                            .setHttpRequestHeaders(mapOf("If-Range" to originalEtag)).build()
+                    )
+                    if (reading.header("ETag") != originalEtag ||
+                        reading.header("Content-Range") != "bytes $written-${total - 1}/$total"
+                    ) throw IOException("La fuente cambió durante la descarga")
                 }
             }
             if (written == 0L || (total > 0 && written != total)) throw IOException("Descarga de audio incompleta")
         } finally {
-            source.close()
+            reading.close()
         }
     }
+
+    private fun DataSource.header(name: String): String? =
+        responseHeaders.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value?.firstOrNull()
 }

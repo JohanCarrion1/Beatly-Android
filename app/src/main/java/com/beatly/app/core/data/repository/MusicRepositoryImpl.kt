@@ -78,7 +78,7 @@ class MusicRepositoryImpl(
         val track = requested.copy(localUri = null)
         val local = requested.localUri?.takeIf(String::isNotBlank)
             ?: downloads?.observeDownload(track.id)?.first()?.localUri?.takeIf(String::isNotBlank)
-        if (local != null && canReadLocalAudio(local)) {
+        if (local != null && local !in excludedAudioUrls && canReadLocalAudio(local)) {
             return track.copy(localUri = local, previewOnly = false)
         }
         if (forceRefresh) {
@@ -115,8 +115,8 @@ class MusicRepositoryImpl(
             if (track.source == TrackSource.INVIDIOUS && track.id.startsWith("invidious:")) {
                 val id = track.id.removePrefix("invidious:")
                 newPipe?.let { source -> add { source.resolveById(id, verify) } }
-                piped?.let { source -> add { source.resolveById(id) } }
-                invidious?.let { source -> add { source.resolveById(id) } }
+                piped?.let { source -> add { source.resolveById(id, verify) } }
+                invidious?.let { source -> add { source.resolveById(id, verify) } }
             }
             if (track.source == TrackSource.ARCHIVE && track.id.startsWith("archive:")) {
                 archive?.let { source -> add { source.resolveById(track.id.removePrefix("archive:")) } }
@@ -126,8 +126,8 @@ class MusicRepositoryImpl(
         val search = buildList<suspend () -> Track?> {
             newPipe?.let { source -> add { source.resolveFullAudio(track, accept = verify) } }
             jiosaavn?.let { source -> add { source.resolveFullAudio(track) } }
-            piped?.let { source -> add { source.resolveFullAudio(track) } }
-            invidious?.let { source -> add { source.resolveFullAudio(track) } }
+            piped?.let { source -> add { source.resolveFullAudio(track, verify) } }
+            invidious?.let { source -> add { source.resolveFullAudio(track, verify) } }
             audius?.let { source ->
                 add {
                     val matches = source.search(query.trim(), 1)

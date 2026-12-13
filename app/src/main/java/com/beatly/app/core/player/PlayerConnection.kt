@@ -35,6 +35,7 @@ class PlayerConnection(
     private val context: Context,
     private val userPreferences: UserPreferences,
     private val registry: TrackRegistry,
+    private val recovery: PlaybackRecovery,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -55,6 +56,9 @@ class PlayerConnection(
                 autoplay = enabled
                 _state.update { it.copy(autoplayEnabled = enabled) }
             }
+        }
+        scope.launch {
+            recovery.state.collect { controller?.let(::syncPosition) }
         }
     }
 
@@ -78,8 +82,6 @@ class PlayerConnection(
 
         override fun onPlayerError(error: PlaybackException) {
             Log.e(TAG, "Error de reproducción: ${error.errorCodeName} - ${error.message}", error)
-            _state.update { it.copy(errorMessage = PLAYBACK_ERROR_MESSAGE) }
-
         }
     }
 
@@ -251,8 +253,9 @@ class PlayerConnection(
     fun playPause() {
         val mediaController = controller ?: return
         when {
+            state.value.isRecovering -> mediaController.playWhenReady = !mediaController.playWhenReady
             mediaController.playbackState == Player.STATE_IDLE -> {
-                _state.update { it.copy(errorMessage = null) }
+                recovery.state.value = null
                 mediaController.prepare()
                 mediaController.play()
             }
@@ -360,6 +363,8 @@ class PlayerConnection(
     private fun syncState(player: Player) {
         val mediaItem = player.currentMediaItem
         val metadata = mediaItem?.mediaMetadata
+        val status = recovery.state.value?.takeIf { it.trackId == mediaItem?.mediaId }
+        val recovering = status != null && status.failure == null
         _state.update {
             it.copy(
                 mediaId = mediaItem?.mediaId,
@@ -367,9 +372,10 @@ class PlayerConnection(
                 artist = metadata?.artist?.toString(),
                 artworkUrl = metadata?.artworkUri?.toString(),
                 currentTrack = mediaItem?.mediaId?.let { id -> registry[id] },
-                errorMessage = if (player.playerError == null) null else it.errorMessage,
+                errorMessage = status?.failure,
                 isPlaying = player.isPlaying,
-                isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                isBuffering = recovering || player.playbackState == Player.STATE_BUFFERING,
+                isRecovering = recovering,
                 playWhenReady = player.playWhenReady,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
                 durationMs = player.duration.toUsableDuration(),
@@ -471,11 +477,14 @@ class PlayerConnection(
     }
 
     private fun syncPosition(player: Player) {
+        val status = recovery.state.value?.takeIf { it.trackId == player.currentMediaItem?.mediaId }
+        val recovering = status != null && status.failure == null
         _state.update {
             it.copy(
-                errorMessage = if (player.isPlaying) null else it.errorMessage,
+                errorMessage = status?.failure,
                 isPlaying = player.isPlaying,
-                isBuffering = player.playbackState == Player.STATE_BUFFERING,
+                isBuffering = recovering || player.playbackState == Player.STATE_BUFFERING,
+                isRecovering = recovering,
                 positionMs = player.currentPosition.coerceAtLeast(0L),
                 durationMs = player.duration.toUsableDuration(),
                 bufferedPositionMs = player.bufferedPosition.coerceAtLeast(0L),
@@ -491,7 +500,6 @@ class PlayerConnection(
         const val SAME_ARTIST_AT_ONCE = 10
         const val POSITION_INTERVAL_MS = 500L
         const val SAVE_POSITION_INTERVAL_MS = 5_000L
-        const val PLAYBACK_ERROR_MESSAGE = "No se pudo cargar esta canción."
     }
 }
 

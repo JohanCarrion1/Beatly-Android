@@ -19,6 +19,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -125,11 +127,14 @@ class DownloadManager internal constructor(
      * Baja el audio con la misma caché persistente que la reproducción, consigue la portada y lo
      * guarda donde se pidió. Devuelve el aviso para el usuario.
      */
-    private suspend fun save(track: Track, type: DownloadType): String {
+    private suspend fun save(track: Track, type: DownloadType): String = coroutineScope {
         val previous = downloadRepository.observeDownload(track.id).first()
         val parent = File(context.cacheDir, "beatly-dl").apply { mkdirs() }
         val work = java.nio.file.Files.createTempDirectory(parent.toPath(), "song-").toFile()
         try {
+            val coverLookup = if (type == DownloadType.LOCAL && covers.uriFor(track.id) == null) {
+                async { saveCover(track) }
+            } else null
             var audio = File(work, "audio")
             val savedUri = track.localUri?.takeIf(String::isNotBlank)
                 ?: previous?.localUri?.takeIf(String::isNotBlank)
@@ -147,11 +152,18 @@ class DownloadManager internal constructor(
 
             var embeddedCover = false
             val path = if (type == DownloadType.LOCAL) {
-                report(track, DownloadPhase.COVER)
-                saveCover(track, audio)
+                val mp3 = convertToMp3(work, audio, track)
+                if (covers.uriFor(track.id) == null) {
+                    if (coverLookup?.isCompleted == false) report(track, DownloadPhase.COVER)
+                    coverLookup?.await()
+                    if (covers.uriFor(track.id) == null) {
+                        // The downloaded file may contain artwork even when its URL is unavailable.
+                        trackCovers.saveEmbedded(track, audio)
+                    }
+                }
                 val cover = covers.read(track.id)
                 embeddedCover = cover != null
-                val file = prepareMp3(work, audio, track, cover)
+                val file = tagMp3(work, mp3, track, cover)
                 currentCoroutineContext().ensureActive()
                 publishToMusicLibrary(file, displayFileName(track, AudioFormat.MP3.extension), AudioFormat.MP3.mime, track)
             } else {
@@ -178,9 +190,9 @@ class DownloadManager internal constructor(
             }
             if (type == DownloadType.INTERNAL) {
                 scope.launch(Dispatchers.IO) { saveCover(track.copy(localUri = path)) }
-                return "«${track.title}» disponible sin conexión en Beatly"
+                return@coroutineScope "«${track.title}» disponible sin conexión en Beatly"
             }
-            return if (embeddedCover) "MP3 con portada guardado en Música/Beatly"
+            if (embeddedCover) "MP3 con portada guardado en Música/Beatly"
             else "MP3 guardado en Música/Beatly. Portada no disponible"
         } finally {
             work.deleteRecursively()
@@ -222,12 +234,16 @@ class DownloadManager internal constructor(
         }
     }
 
-    private suspend fun prepareMp3(work: File, audio: File, track: Track, cover: ByteArray?): File {
+    private suspend fun convertToMp3(work: File, audio: File, track: Track): File {
         val mp3 = if (AudioTagger.isMp3(audio)) audio else File(work, "converted.mp3").also {
             report(track, DownloadPhase.CONVERTING)
             Mp3Transcoder.convert(audio, it) { fraction -> report(track, DownloadPhase.CONVERTING, fraction) }
         }
         if (!AudioTagger.isMp3(mp3)) throw IOException("La conversión no produjo un archivo MP3 válido")
+        return mp3
+    }
+
+    private fun tagMp3(work: File, mp3: File, track: Track, cover: ByteArray?): File {
         report(track, DownloadPhase.SAVING)
         val tagged = File(work, "tagged.mp3")
         if (!AudioTagger.tag(AudioFormat.MP3, mp3, tagged, AudioTags(track.title, track.artist, track.album, cover))) {

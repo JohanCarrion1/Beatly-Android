@@ -4,9 +4,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -142,172 +143,181 @@ fun PlayerScreen(
             }
         }
 
-        BoxWithConstraints(Modifier.weight(1f).playerContentWidth()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    // Small screens scroll instead of squeezing the controls.
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(min = maxHeight)
-                    .padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                ArtworkImage(
-                    state.artworkUrl, state.title,
-                    Modifier.fillMaxWidth().aspectRatio(1f), cornerRadius = 8.dp,
-                )
+        Column(
+            modifier = Modifier.weight(1f).playerContentWidth().verticalScroll(rememberScrollState())
+                .padding(top = 12.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ArtworkImage(
+                state.artworkUrl, state.title,
+                Modifier.fillMaxWidth().aspectRatio(1f), cornerRadius = 8.dp,
+            )
 
-                Column(Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                state.title ?: "Sin reproducción",
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = OnBackground,
-                                maxLines = 1,
-                                modifier = Modifier.basicMarquee(),
-                            )
-                            Text(
-                                state.artist.orEmpty(),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = OnSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        state.currentTrack?.let { track ->
-                            IconButton(onClick = { onAddToPlaylist(track) }) {
-                                Icon(
-                                    Icons.AutoMirrored.Filled.PlaylistAdd,
-                                    contentDescription = "Añadir a playlist",
-                                    tint = Primary,
-                                )
-                            }
-                        }
-                    }
-                    val line = lyrics?.lines?.getOrNull(active)?.text.orEmpty()
-                    if (!lyrics?.lines.isNullOrEmpty()) {
-                        Text(line.ifBlank { "♪" }, style = MaterialTheme.typography.bodyLarge, color = Color.White,
-                            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 8.dp).clickable { showLyrics = true })
-                    }
-                }
-
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    PillButton(if (isLiked) "Te gusta" else "Me gusta", onToggleLike,
-                        icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, filled = isLiked)
-                    when (downloadState) {
-                        is TrackDownloadUi.Downloading -> PillButton(
-                            downloadState.label, onCancelDownload, icon = Icons.Filled.Close)
-                        TrackDownloadUi.Downloaded -> PillButton(
-                            "Descargada", { state.currentTrack?.let(openMenu) }, icon = Icons.Filled.DownloadDone,
+            Column(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            state.title ?: "Sin reproducción",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = OnBackground,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee(),
                         )
-                        is TrackDownloadUi.Failed -> PillButton(
-                            "Reintentar descarga", { showDownloadDialog = true }, icon = Icons.Filled.Refresh,
+                        Text(
+                            state.artist.orEmpty(),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = OnSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
-                        else -> PillButton("Descargar", { showDownloadDialog = true }, icon = Icons.Filled.Download)
                     }
-                    PillButton("Radio", onStartRadio, icon = Icons.Filled.Radio)
-                    PillButton("${state.playbackSpeed.speedLabel()} ×", { showSpeed = true },
-                        icon = Icons.Filled.Speed)
-                    PillButton("Compartir", {
-                        val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(android.content.Intent.EXTRA_TEXT, "${state.title.orEmpty()} — ${state.artist.orEmpty()}")
-                        }
-                        context.startActivity(android.content.Intent.createChooser(share, "Compartir canción"))
-                    }, icon = Icons.Filled.Share)
-                }
-
-                Column {
-                    val failure = (downloadState as? TrackDownloadUi.Failed)?.message
-                    if (!failure.isNullOrBlank()) {
-                        Text(failure, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    IconButton(onClick = onToggleLike, enabled = state.hasCurrent) {
+                        Icon(
+                            if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                            if (isLiked) "Quitar de Me gusta" else "Me gusta",
+                            tint = if (isLiked) Primary else OnBackground,
+                        )
                     }
-                    Slider(
-                        value = dragged ?: played,
-                        onValueChange = { dragged = it },
-                        onValueChangeFinished = {
-                            dragged?.let(onSeek)
-                            dragged = null
-                        },
-                        enabled = state.hasCurrent && state.durationMs > 0L,
-                        modifier = Modifier.fillMaxWidth(),
-                        // Reserve the thumb's travel in Slider, then draw it on the track's axis.
-                        thumb = { Spacer(Modifier.size(SeekThumbDiameter)) },
-                        track = { slider ->
-                            Canvas(Modifier.fillMaxWidth().height(SeekThumbDiameter)) {
-                                val rtl = layoutDirection == LayoutDirection.Rtl
-                                val start = Offset(if (rtl) size.width else 0f, center.y)
-                                val stroke = 4.dp.toPx()
-                                fun end(fraction: Float) = Offset(
-                                    size.width * if (rtl) 1f - fraction else fraction,
-                                    center.y,
-                                )
-                                drawLine(OnSurfaceVariant.copy(alpha = 0.22f), start, end(1f), stroke, StrokeCap.Round)
-                                if (buffered > 0f) {
-                                    drawLine(OnSurfaceVariant.copy(alpha = 0.50f), start, end(buffered), stroke, StrokeCap.Round)
-                                }
-                                val thumbCenter = end(slider.value)
-                                if (slider.value > 0f) {
-                                    drawLine(Primary, start, thumbCenter, stroke, StrokeCap.Round)
-                                }
-                                drawCircle(Primary, radius = size.height / 2f, center = thumbCenter)
-                            }
-                        },
-                    )
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        val shown = dragged?.let { (it * state.durationMs).toLong() } ?: state.positionMs
-                        Text(formatDurationMs(shown), color = Color.White.copy(alpha = 0.7f),
-                            style = MaterialTheme.typography.labelMedium)
-                        Text(formatDurationMs(state.durationMs), color = Color.White.copy(alpha = 0.7f),
-                            style = MaterialTheme.typography.labelMedium)
-                    }
-                    if (playbackError != null) {
-                        Text(playbackError, color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
-                    }
-                }
-
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onShuffleToggle, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.Shuffle, "Aleatorio", tint = if (state.shuffleEnabled) Primary else Color.White) }
-                    IconButton(onClick = onPrevious, enabled = state.hasPrevious, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.SkipPrevious, "Anterior", Modifier.size(32.dp)) }
-                    FilledIconButton(
-                        onClick = onPlayPause,
-                        enabled = state.hasCurrent,
-                        modifier = Modifier.size(64.dp),
-                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = Primary, contentColor = OnPrimary),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (buffering) {
-                                CircularProgressIndicator(Modifier.size(48.dp), color = OnPrimary, strokeWidth = 2.dp)
-                            }
-                            val (icon, label) = when {
-                                playbackError != null -> Icons.Filled.Refresh to "Reintentar"
-                                pausable -> Icons.Filled.Pause to "Pausar"
-                                else -> Icons.Filled.PlayArrow to "Reproducir"
-                            }
+                    state.currentTrack?.let { track ->
+                        IconButton(onClick = { onAddToPlaylist(track) }) {
                             Icon(
-                                icon, label, Modifier.size(if (buffering) 24.dp else 36.dp),
+                                Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = "Añadir a playlist",
+                                tint = Primary,
                             )
                         }
                     }
-                    IconButton(onClick = onNext, enabled = state.hasNext, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.SkipNext, "Siguiente", Modifier.size(32.dp)) }
-                    IconButton(onClick = onRepeatToggle, modifier = Modifier.weight(1f)) { Icon(if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                        "Repetir", tint = if (state.repeatMode == RepeatMode.OFF) Color.White else Primary) }
                 }
             }
-        }
 
-        Row(Modifier.playerContentWidth().padding(vertical = 4.dp)) {
-            PlayerTab("Cola", onQueueClick, state.queue.isNotEmpty(), Modifier.weight(1f))
-            PlayerTab("Letra", { showLyrics = true }, state.hasCurrent, Modifier.weight(1f))
-            PlayerTab("Similares", { showRelated = true }, state.currentTrack != null, Modifier.weight(1f))
+            Column {
+                Slider(
+                    value = dragged ?: played,
+                    onValueChange = { dragged = it },
+                    onValueChangeFinished = {
+                        dragged?.let(onSeek)
+                        dragged = null
+                    },
+                    enabled = state.hasCurrent && state.durationMs > 0L,
+                    modifier = Modifier.fillMaxWidth(),
+                    // Reserve the thumb's travel in Slider, then draw it on the track's axis.
+                    thumb = { Spacer(Modifier.size(SeekThumbDiameter)) },
+                    track = { slider ->
+                        Canvas(Modifier.fillMaxWidth().height(SeekThumbDiameter)) {
+                            val rtl = layoutDirection == LayoutDirection.Rtl
+                            val start = Offset(if (rtl) size.width else 0f, center.y)
+                            val stroke = 4.dp.toPx()
+                            fun end(fraction: Float) = Offset(
+                                size.width * if (rtl) 1f - fraction else fraction,
+                                center.y,
+                            )
+                            drawLine(OnSurfaceVariant.copy(alpha = 0.22f), start, end(1f), stroke, StrokeCap.Round)
+                            if (buffered > 0f) {
+                                drawLine(OnSurfaceVariant.copy(alpha = 0.50f), start, end(buffered), stroke, StrokeCap.Round)
+                            }
+                            val thumbCenter = end(slider.value)
+                            if (slider.value > 0f) {
+                                drawLine(Primary, start, thumbCenter, stroke, StrokeCap.Round)
+                            }
+                            drawCircle(Primary, radius = size.height / 2f, center = thumbCenter)
+                        }
+                    },
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    val shown = dragged?.let { (it * state.durationMs).toLong() } ?: state.positionMs
+                    Text(formatDurationMs(shown), color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.labelMedium)
+                    Text(formatDurationMs(state.durationMs), color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.labelMedium)
+                }
+                if (playbackError != null) {
+                    Text(playbackError, color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                } else if (state.isRecovering) {
+                    Text("Buscando otra fuente de audio…", color = OnSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onShuffleToggle, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.Shuffle, "Aleatorio", tint = if (state.shuffleEnabled) Primary else Color.White) }
+                IconButton(onClick = onPrevious, enabled = state.hasPrevious, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.SkipPrevious, "Anterior", Modifier.size(32.dp)) }
+                FilledIconButton(
+                    onClick = onPlayPause,
+                    enabled = state.hasCurrent,
+                    modifier = Modifier.size(64.dp),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Primary, contentColor = OnPrimary),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (buffering) {
+                            CircularProgressIndicator(Modifier.size(48.dp), color = OnPrimary, strokeWidth = 2.dp)
+                        }
+                        val (icon, label) = when {
+                            playbackError != null -> Icons.Filled.Refresh to "Reintentar"
+                            pausable -> Icons.Filled.Pause to "Pausar"
+                            else -> Icons.Filled.PlayArrow to "Reproducir"
+                        }
+                        Icon(
+                            icon, label, Modifier.size(if (buffering) 24.dp else 36.dp),
+                        )
+                    }
+                }
+                IconButton(onClick = onNext, enabled = state.hasNext, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.SkipNext, "Siguiente", Modifier.size(32.dp)) }
+                IconButton(onClick = onRepeatToggle, modifier = Modifier.weight(1f)) { Icon(if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                    "Repetir", tint = if (state.repeatMode == RepeatMode.OFF) Color.White else Primary) }
+            }
+            val retryDownload = downloadState is TrackDownloadUi.Failed
+            val isDownloaded = downloadState == TrackDownloadUi.Downloaded
+            val downloading = downloadState as? TrackDownloadUi.Downloading
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PlayerAction(
+                    if (isDownloaded) "Guardada" else if (retryDownload) "Reintentar" else "Descargar",
+                    if (isDownloaded) Icons.Filled.DownloadDone else if (retryDownload) Icons.Filled.Refresh else Icons.Filled.Download,
+                    Modifier.weight(1f),
+                    enabled = state.hasCurrent && downloading == null,
+                ) {
+                    if (isDownloaded) state.currentTrack?.let(openMenu) else showDownloadDialog = true
+                }
+                PlayerAction("Radio", Icons.Filled.Radio, Modifier.weight(1f), state.hasCurrent, onStartRadio)
+                PlayerAction("${state.playbackSpeed.speedLabel()} ×", Icons.Filled.Speed, Modifier.weight(1f), state.hasCurrent) {
+                    showSpeed = true
+                }
+                PlayerAction("Compartir", Icons.Filled.Share, Modifier.weight(1f), state.hasCurrent) {
+                    val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_TEXT, "${state.title.orEmpty()} — ${state.artist.orEmpty()}")
+                    }
+                    context.startActivity(android.content.Intent.createChooser(share, "Compartir canción"))
+                }
+            }
+
+            if (downloading != null) {
+                DownloadProgressRow(downloading, onCancelDownload)
+            }
+            (downloadState as? TrackDownloadUi.Failed)?.message?.let { message ->
+                Text(message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+
+            Row(Modifier.fillMaxWidth()) {
+                PlayerTab("Cola", onQueueClick, state.queue.isNotEmpty(), Modifier.weight(1f))
+                PlayerTab("Letra", { showLyrics = true }, state.hasCurrent, Modifier.weight(1f))
+                PlayerTab("Similares", { showRelated = true }, state.currentTrack != null, Modifier.weight(1f))
+            }
+
+            lyrics?.lines?.getOrNull(active)?.text?.takeIf(String::isNotBlank)?.let { line ->
+                Surface(
+                    onClick = { showLyrics = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                ) {
+                    Text(
+                        line, Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 
@@ -408,10 +418,55 @@ fun PlayerScreen(
 
 private val SeekThumbDiameter = 12.dp
 
-private fun Modifier.playerContentWidth() = padding(horizontal = 20.dp).widthIn(max = 400.dp).fillMaxWidth()
+private fun Modifier.playerContentWidth() = padding(horizontal = 16.dp).widthIn(max = 420.dp).fillMaxWidth()
 
 private fun Float.speedLabel(): String =
     toString().removeSuffix(".0").replace('.', ',')
+
+@Composable
+private fun PlayerAction(
+    label: String,
+    icon: ImageVector,
+    modifier: Modifier,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = modifier,
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            Modifier.heightIn(min = 56.dp).padding(horizontal = 3.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+        ) {
+            Icon(icon, null, Modifier.size(19.dp), tint = if (enabled) Secondary else OnSurfaceVariant)
+            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun DownloadProgressRow(state: TrackDownloadUi.Downloading, onCancel: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().background(SurfaceVariant, RoundedCornerShape(14.dp)).padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 9.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(state.label, style = MaterialTheme.typography.labelMedium)
+            val percent = state.percent
+            if (percent == null) {
+                LinearProgressIndicator(Modifier.fillMaxWidth(), color = Primary)
+            } else {
+                LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth(), color = Primary)
+            }
+        }
+        IconButton(onClick = onCancel) { Icon(Icons.Filled.Close, "Cancelar descarga") }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

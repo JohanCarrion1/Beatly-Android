@@ -19,6 +19,13 @@ internal class TrackCovers(
     private val downloads: DownloadRepository,
     private val audioCache: AudioCache,
 ) {
+    fun saveEmbedded(track: Track, audio: File) {
+        if (store.uriFor(track.id) != null) return
+        val embedded = picture { setDataSource(audio.absolutePath) } ?: return
+        val image = fetcher.normalize(embedded) ?: return
+        runCatching { store.save(track.id, image) }
+    }
+
     suspend fun saveIfMissing(track: Track, downloadedAudio: File? = null): String? = withContext(Dispatchers.IO) {
         store.uriFor(track.id)?.let { return@withContext it }
 

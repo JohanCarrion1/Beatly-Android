@@ -3,11 +3,11 @@ package com.beatly.app.core.data.source
 import com.beatly.app.core.data.remote.api.PipedApi
 import com.beatly.app.core.data.remote.dto.PipedAudioStream
 import com.beatly.app.core.data.remote.dto.PipedSearchItem
-import com.beatly.app.core.data.remote.dto.PipedStreamResponse
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.source.SearchSource
 import com.beatly.app.core.domain.util.TrackMatcher
+import com.beatly.app.core.domain.util.networkResult
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -40,47 +40,67 @@ class PipedSource(
     }
 
     /** Resolves a YouTube video id to a full-length audio [Track]. */
-    suspend fun resolveById(videoId: String): Track? {
+    suspend fun resolveById(
+        videoId: String,
+        accept: suspend (Track) -> Boolean = { true },
+    ): Track? {
         if (videoId.isBlank()) return null
-        val response = withInstance { instance ->
-            api.streams("$instance/streams/$videoId")
-        } ?: return null
-        val audioUrl = response.bestAudioUrl() ?: return null
-        return Track(
-            id = "invidious:$videoId",
-            title = response.title?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE,
-            artist = response.uploader.orEmpty(),
-            audioUrl = audioUrl,
-            source = TrackSource.INVIDIOUS,
-            artworkUrl = response.thumbnailUrl?.takeIf { it.isNotBlank() } ?: thumbnail(videoId),
-            durationSeconds = response.duration,
-        )
-    }
-
-    /** Finds a full-length stream for [track] (used to upgrade 30s previews). */
-    suspend fun resolveFullAudio(track: Track): Track? {
-        val query = listOf(track.artist, track.title)
-            .filter { it.isNotBlank() }
-            .joinToString(separator = " ")
-        if (query.isBlank()) return null
-        val item = bestItem(track, searchItems(query)) ?: return null
-        val videoId = item.videoId() ?: return null
-        return resolveById(videoId)
-    }
-
-    private suspend fun searchItems(query: String): List<PipedSearchItem> {
-        val response = withInstance { instance ->
-            api.search(
-                url = "$instance/search",
-                query = query.trim(),
-                filter = FILTER,
+        return withInstance { instance ->
+            val response = api.streams("$instance/streams/$videoId")
+            val urls = response.audioStreams
+                .sortedWith(compareBy({ it.rankByMime() }, { -(it.bitrate ?: 0L) }))
+                .mapNotNull { it.url?.takeIf(String::isNotBlank) }
+                .distinct().take(3)
+            val track = Track(
+                id = "invidious:$videoId",
+                title = response.title?.takeIf(String::isNotBlank) ?: DEFAULT_TITLE,
+                artist = response.uploader.orEmpty(),
+                audioUrl = "",
+                source = TrackSource.INVIDIOUS,
+                artworkUrl = response.thumbnailUrl ?: thumbnail(videoId),
+                durationSeconds = response.duration,
             )
-        } ?: return emptyList()
-        return response.items
-            .asSequence()
-            .filter { (it.type == null || it.type == "stream") && it.videoId() != null }
-            .take(MAX_ITEMS)
-            .toList()
+            // A response is useful only after at least one of its streams works.
+            urls.firstNotNullOfOrNull { url ->
+                val candidate = track.copy(audioUrl = url)
+                candidate.takeIf { withTimeoutOrNull(2_500L) { accept(it) } == true }
+            }
+        }
+    }
+
+    suspend fun resolveFullAudio(track: Track, accept: suspend (Track) -> Boolean = { true }): Track? {
+        val query = listOf(track.artist, TrackMatcher.canonicalTitle(track.title))
+            .filter(String::isNotBlank).joinToString(" ")
+        val matches = searchItems(query) { item -> item.toTrack()?.let { matches(track, it) } == true }
+            .mapNotNull { it.toTrack() }
+            .distinctBy { it.id }
+            .sortedByDescending { candidate ->
+                TrackMatcher.score(track.title, candidate.title, track.artist, candidate.artist) +
+                    TrackMatcher.durationBonus(track.durationSeconds, candidate.durationSeconds?.toLong())
+            }
+            .take(3)
+        for (candidate in matches) {
+            resolveById(candidate.id.removePrefix("invidious:")) { stream ->
+                matches(track, stream) && accept(stream)
+            }?.let { return it }
+        }
+        return null
+    }
+
+    private fun matches(wanted: Track, candidate: Track): Boolean =
+        TrackMatcher.isMatch(wanted.title, candidate.title, wanted.artist, candidate.artist) &&
+            TrackMatcher.acceptsDuration(wanted.durationSeconds, candidate.durationSeconds, wanted.artist, candidate.artist)
+
+    private suspend fun searchItems(
+        query: String,
+        match: (PipedSearchItem) -> Boolean = { true },
+    ): List<PipedSearchItem> {
+        if (query.isBlank()) return emptyList()
+        return withInstance { instance ->
+            api.search(url = "$instance/search", query = query.trim(), filter = FILTER).items
+                .filter { (it.type == null || it.type == "stream") && it.videoId() != null }
+                .filter(match).take(MAX_ITEMS).takeIf { it.isNotEmpty() }
+        }.orEmpty()
     }
 
     private fun PipedSearchItem.toTrack(): Track? {
@@ -101,39 +121,6 @@ class PipedSource(
     private fun PipedSearchItem.videoId(): String? =
         url?.substringAfter("v=", "")?.substringBefore('&')?.takeIf { it.isNotBlank() }
 
-    /**
-     * Only candidates whose title (and artist, when known) really match the wanted song are
-     * accepted; this is what prevents a cover, a remix or an unrelated video from playing under
-     * a song's name.
-     */
-    private fun bestItem(track: Track, items: List<PipedSearchItem>): PipedSearchItem? =
-        items
-            .filter { item ->
-                TrackMatcher.isMatch(track.title, item.title.orEmpty(), track.artist, item.uploaderName.orEmpty())
-            }
-            .maxByOrNull { item ->
-                TrackMatcher.score(track.title, item.title.orEmpty(), track.artist, item.uploaderName.orEmpty()) +
-                    TrackMatcher.durationBonus(track.durationSeconds, item.duration?.toLong())
-            }
-
-    /**
-     * Prefers progressive `audio/mp4` (plays everywhere in ExoPlayer), then `audio/webm`. Falls
-     * back to whatever has a usable URL.
-     */
-    private fun PipedStreamResponse.bestAudioUrl(): String? {
-        val playable = audioStreams.filter { !it.url.isNullOrBlank() }
-        if (playable.isEmpty()) return null
-        return playable
-            .sortedWith(
-                compareBy(
-                    { it.rankByMime() },
-                    { -(it.bitrate ?: 0L) },
-                ),
-            )
-            .first()
-            .url
-    }
-
     private fun PipedAudioStream.rankByMime(): Int = when {
         mimeType?.startsWith("audio/mp4") == true -> 0
         format?.contains("M4A", ignoreCase = true) == true -> 0
@@ -145,7 +132,7 @@ class PipedSource(
      * Races every candidate instance in parallel and returns the first non-null answer. Instances
      * are bounded by [INSTANCE_TIMEOUT_MS]; the rest are cancelled as soon as one wins.
      */
-    private suspend fun <T> withInstance(block: suspend (String) -> T): T? = coroutineScope {
+    private suspend fun <T> withInstance(block: suspend (String) -> T?): T? = coroutineScope {
         val candidates = candidateInstances()
         if (candidates.isEmpty()) return@coroutineScope null
 
@@ -153,7 +140,7 @@ class PipedSource(
         val jobs = candidates.map { instance ->
             launch {
                 val value = withTimeoutOrNull(INSTANCE_TIMEOUT_MS) {
-                    runCatching { block(instance) }.getOrNull()
+                    networkResult { block(instance) }
                 }
                 channel.send(instance to value)
             }
@@ -178,7 +165,7 @@ class PipedSource(
     }
 
     private suspend fun candidateInstances(): List<String> {
-        val configured = runCatching { instancesProvider() }.getOrDefault("")
+        val configured = networkResult { instancesProvider() }.orEmpty()
         return buildList {
             lastGoodInstance?.let { add(it) }
             addAll(configured.splitInstances())
@@ -221,7 +208,7 @@ class PipedSource(
             "https://pipedapi.orangenet.cc",
         )
 
-        private const val INSTANCE_TIMEOUT_MS = 6_000L
+        private const val INSTANCE_TIMEOUT_MS = 9_000L
         private const val MAX_INSTANCES = 12
         private const val FILTER = "music_songs"
         private const val MAX_ITEMS = 15

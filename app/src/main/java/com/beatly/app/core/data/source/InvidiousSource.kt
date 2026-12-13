@@ -2,11 +2,11 @@ package com.beatly.app.core.data.source
 
 import com.beatly.app.core.data.remote.api.InvidiousApi
 import com.beatly.app.core.data.remote.dto.InvidiousSearchItem
-import com.beatly.app.core.data.remote.dto.InvidiousVideo
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.source.SearchSource
 import com.beatly.app.core.domain.util.TrackMatcher
+import com.beatly.app.core.domain.util.networkResult
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -40,47 +40,70 @@ class InvidiousSource(
     }
 
     /** Resolves a specific YouTube video id to a full-length audio [Track]. */
-    suspend fun resolveById(videoId: String): Track? {
+    suspend fun resolveById(
+        videoId: String,
+        accept: suspend (Track) -> Boolean = { true },
+    ): Track? {
         if (videoId.isBlank()) return null
-        val video = withInstance { instance -> api.streams("$instance/api/v1/videos/$videoId") } ?: return null
-        val audioUrl = video.bestAudioUrl() ?: return null
-        return Track(
-            id = "invidious:$videoId",
-            title = video.title?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE,
-            artist = video.author.orEmpty(),
-            audioUrl = audioUrl,
-            source = TrackSource.INVIDIOUS,
-            artworkUrl = thumbnail(videoId),
-            durationSeconds = video.lengthSeconds,
-        )
+        return withInstance { instance ->
+            val response = api.streams("$instance/api/v1/videos/$videoId")
+            val urls = response.adaptiveFormats
+                .filter { it.type?.startsWith("audio/") == true }
+                .sortedWith(compareBy({ it.type?.startsWith("audio/mp4") != true }, { -(it.bitrate ?: 0L) }))
+                .mapNotNull { it.url?.takeIf(String::isNotBlank) }
+                .distinct().take(3)
+            val track = Track(
+                id = "invidious:$videoId",
+                title = response.title?.takeIf(String::isNotBlank) ?: DEFAULT_TITLE,
+                artist = response.author.orEmpty(),
+                audioUrl = "",
+                source = TrackSource.INVIDIOUS,
+                artworkUrl = thumbnail(videoId),
+                durationSeconds = response.lengthSeconds,
+            )
+            // A response is useful only after at least one of its streams works.
+            urls.firstNotNullOfOrNull { url ->
+                val candidate = track.copy(audioUrl = url)
+                candidate.takeIf { withTimeoutOrNull(2_500L) { accept(it) } == true }
+            }
+        }
     }
 
-    /** Finds a full-length stream for [track] (used to upgrade 30s previews). */
-    suspend fun resolveFullAudio(track: Track): Track? {
-        val query = listOf(track.artist, track.title)
-            .filter { it.isNotBlank() }
-            .joinToString(separator = " ")
-        if (query.isBlank()) return null
-        val item = bestItem(track, searchItems(query, page = 1)) ?: return null
-        val videoId = item.videoId ?: return null
-        return resolveById(videoId)
+    suspend fun resolveFullAudio(track: Track, accept: suspend (Track) -> Boolean = { true }): Track? {
+        val query = listOf(track.artist, TrackMatcher.canonicalTitle(track.title))
+            .filter(String::isNotBlank).joinToString(" ")
+        val matches = searchItems(query) { item -> item.toTrack()?.let { matches(track, it) } == true }
+            .mapNotNull { it.toTrack() }
+            .distinctBy { it.id }
+            .sortedByDescending { candidate ->
+                TrackMatcher.score(track.title, candidate.title, track.artist, candidate.artist) +
+                    TrackMatcher.durationBonus(track.durationSeconds, candidate.durationSeconds?.toLong())
+            }
+            .take(3)
+        for (candidate in matches) {
+            resolveById(candidate.id.removePrefix("invidious:")) { stream ->
+                matches(track, stream) && accept(stream)
+            }?.let { return it }
+        }
+        return null
     }
 
-    private suspend fun searchItems(query: String, page: Int): List<InvidiousSearchItem> {
+    private fun matches(wanted: Track, candidate: Track): Boolean =
+        TrackMatcher.isMatch(wanted.title, candidate.title, wanted.artist, candidate.artist) &&
+            TrackMatcher.acceptsDuration(wanted.durationSeconds, candidate.durationSeconds, wanted.artist, candidate.artist)
+
+    private suspend fun searchItems(
+        query: String, page: Int = 1,
+        match: (InvidiousSearchItem) -> Boolean = { true },
+    ): List<InvidiousSearchItem> {
         if (query.isBlank()) return emptyList()
         return withInstance { instance ->
             api.search(
-                url = "$instance/api/v1/search",
-                query = query.trim(),
-                type = TYPE_VIDEO,
-                filter = FILTER,
+                url = "$instance/api/v1/search", query = query.trim(), type = TYPE_VIDEO, filter = FILTER,
                 page = page.takeIf { it > 1 },
-            )
+            ).filter { (it.type == null || it.type == "video") && !it.videoId.isNullOrBlank() }
+                .filter(match).take(MAX_ITEMS).takeIf { it.isNotEmpty() }
         }.orEmpty()
-            .asSequence()
-            .filter { (it.type == null || it.type == "video") && !it.videoId.isNullOrBlank() }
-            .take(MAX_ITEMS)
-            .toList()
     }
 
     private fun InvidiousSearchItem.toTrack(): Track? {
@@ -99,31 +122,10 @@ class InvidiousSource(
     }
 
     /**
-     * Only candidates whose title (and artist, when known) really match the wanted song are
-     * accepted; this is what prevents a cover, a remix or an unrelated video from playing under
-     * a song's name.
-     */
-    private fun bestItem(track: Track, items: List<InvidiousSearchItem>): InvidiousSearchItem? =
-        items
-            .filter { item ->
-                TrackMatcher.isMatch(track.title, item.title.orEmpty(), track.artist, item.author.orEmpty())
-            }
-            .maxByOrNull { item ->
-                TrackMatcher.score(track.title, item.title.orEmpty(), track.artist, item.author.orEmpty()) +
-                    TrackMatcher.durationBonus(track.durationSeconds, item.lengthSeconds?.toLong())
-            }
-
-    private fun InvidiousVideo.bestAudioUrl(): String? =
-        adaptiveFormats
-            .filter { it.type?.startsWith("audio") == true && !it.url.isNullOrBlank() }
-            .maxByOrNull { it.bitrate ?: 0L }
-            ?.url
-
-    /**
      * Races every candidate instance in parallel and returns the first non-null answer. Each
      * attempt is bounded by [INSTANCE_TIMEOUT_MS]; the rest are cancelled as soon as one wins.
      */
-    private suspend fun <T> withInstance(block: suspend (String) -> T): T? = coroutineScope {
+    private suspend fun <T> withInstance(block: suspend (String) -> T?): T? = coroutineScope {
         val candidates = candidateInstances()
         if (candidates.isEmpty()) return@coroutineScope null
 
@@ -131,7 +133,7 @@ class InvidiousSource(
         val jobs = candidates.map { instance ->
             launch {
                 val value = withTimeoutOrNull(INSTANCE_TIMEOUT_MS) {
-                    runCatching { block(instance) }.getOrNull()
+                    networkResult { block(instance) }
                 }
                 channel.send(instance to value)
             }
@@ -156,7 +158,7 @@ class InvidiousSource(
     }
 
     private suspend fun candidateInstances(): List<String> {
-        val configured = runCatching { instancesProvider() }.getOrDefault("")
+        val configured = networkResult { instancesProvider() }.orEmpty()
         return buildList {
             lastGoodInstance?.let { add(it) }
             addAll(configured.splitInstances())
@@ -187,7 +189,7 @@ class InvidiousSource(
             "https://invidious.tiekoetter.com",
         )
 
-        private const val INSTANCE_TIMEOUT_MS = 6_000L
+        private const val INSTANCE_TIMEOUT_MS = 9_000L
         private const val MAX_INSTANCES = 6
         private const val TYPE_VIDEO = "video"
         private const val FILTER = "music_songs"

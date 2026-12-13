@@ -163,7 +163,7 @@ class NewPipeSource : SearchSource, SongRadioSource {
         )
         for (url in progressiveUrls(info)) {
             val candidate = description.copy(audioUrl = url)
-            if (accept(candidate)) return candidate
+            if (withTimeoutOrNull(3_000L) { accept(candidate) } == true) return candidate
         }
         return null
     }
