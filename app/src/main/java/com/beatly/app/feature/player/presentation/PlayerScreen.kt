@@ -109,14 +109,20 @@ fun PlayerScreen(
     val pausable = state.isPlaying || buffering
     val playbackError = state.errorMessage
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(Background)
             .background(Brush.verticalGradient(0f to playerTop, 0.68f to Background))
             .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+    val pageHeight = maxHeight
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+      // Primera pantalla: justo lo que cabe, como Spotify. Lo demás aparece al hacer scroll.
+      Column(Modifier.fillMaxWidth().height(pageHeight), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -148,14 +154,15 @@ fun PlayerScreen(
         }
 
         Column(
-            modifier = Modifier.weight(1f).playerContentWidth().verticalScroll(rememberScrollState())
-                .padding(top = 12.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.weight(1f).playerContentWidth().padding(top = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            ArtworkImage(
-                state.artworkUrl, state.title,
-                Modifier.fillMaxWidth().aspectRatio(1f), cornerRadius = 8.dp,
-            )
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                ArtworkImage(
+                    state.artworkUrl, state.title,
+                    Modifier.aspectRatio(1f), cornerRadius = 8.dp,
+                )
+            }
 
             Column(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -309,6 +316,9 @@ fun PlayerScreen(
                 PlayerTab("Similares", { showRelated = true }, state.currentTrack != null, Modifier.weight(1f))
             }
 
+        }
+      }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp)) {
             val preview = lyrics?.lines?.let { all ->
                 val from = if (active >= 0) active else 0
                 all.drop(from).take(3).map { it.text }.filter { it.isNotBlank() }
@@ -325,6 +335,7 @@ fun PlayerScreen(
                 onPlayMore = onPlayMore,
             )
         }
+    }
     }
 
     if (showRelated) {
