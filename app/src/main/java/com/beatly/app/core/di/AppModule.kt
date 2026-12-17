@@ -10,6 +10,7 @@ import com.beatly.app.feature.library.presentation.PlaylistDetailViewModel
 import com.beatly.app.feature.profile.presentation.ProfileViewModel
 import com.beatly.app.feature.search.presentation.SearchViewModel
 import com.beatly.app.feature.settings.presentation.SettingsViewModel
+import org.koin.android.ext.koin.androidContext
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
@@ -17,8 +18,8 @@ val appModule = module {
     viewModel { AuthViewModel(get(), get()) }
     viewModel { HomeViewModel(get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { SearchViewModel(get(), get(), get(), get(), get(), get(), get()) }
-    viewModel { LibraryViewModel(get(), get(), get(), get(), get(), get()) }
-    viewModel { PlaylistDetailViewModel(get(), get()) }
+    viewModel { LibraryViewModel(get(), get(), get(), get(), get(), get(), get(), androidContext()) }
+    viewModel { PlaylistDetailViewModel(get(), get(), get()) }
     viewModel { SettingsViewModel(get(), get(), get(), get()) }
     viewModel { ProfileViewModel(get(), get(), get(), get(), get()) }
     viewModel { ArtistViewModel(get(), get(), get()) }

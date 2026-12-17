@@ -27,6 +27,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -51,6 +52,9 @@ class DownloadManager internal constructor(
     private val active = MutableStateFlow<Map<String, TrackDownloadUi>>(emptyMap())
     private val completedIds = MutableStateFlow<Set<String>>(emptySet())
     private val jobs = ConcurrentHashMap<String, Job>()
+    private val batches = ConcurrentHashMap<Long, Job>()
+    private val _activePlaylists = MutableStateFlow<Set<Long>>(emptySet())
+    val activePlaylists = _activePlaylists.asStateFlow()
     private val notifications = DownloadNotifications(context)
 
     val states: StateFlow<Map<String, TrackDownloadUi>> =
@@ -67,6 +71,29 @@ class DownloadManager internal constructor(
     }
 
     fun download(track: Track, type: DownloadType = DownloadType.INTERNAL) {
+        enqueue(track, type)
+    }
+
+    fun downloadPlaylist(playlistId: Long, tracks: List<Track>) {
+        val batch = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                for (track in tracks.distinctBy(Track::id)) {
+                    if (track.id !in completedIds.value) enqueue(track, DownloadType.INTERNAL).join()
+                }
+            } finally {
+                _activePlaylists.update { it - playlistId }
+            }
+        }
+        if (batches.putIfAbsent(playlistId, batch) != null) {
+            batch.cancel()
+            return
+        }
+        _activePlaylists.update { it + playlistId }
+        batch.invokeOnCompletion { batches.remove(playlistId, batch) }
+        batch.start()
+    }
+
+    private fun enqueue(track: Track, type: DownloadType): Job {
         val job = scope.launch(start = CoroutineStart.LAZY) {
             report(track, DownloadPhase.PREPARING)
             try {
@@ -87,12 +114,14 @@ class DownloadManager internal constructor(
                 notify("No se pudo guardar «${track.title}». $message")
             }
         }
-        if (jobs.putIfAbsent(track.id, job) == null) {
-            job.invokeOnCompletion { jobs.remove(track.id, job) }
-            job.start()
-        } else {
+        val existing = jobs.putIfAbsent(track.id, job)
+        if (existing != null) {
             job.cancel()
+            return existing
         }
+        job.invokeOnCompletion { jobs.remove(track.id, job) }
+        job.start()
+        return job
     }
 
     fun cancel(trackId: String) {
@@ -112,6 +141,9 @@ class DownloadManager internal constructor(
 
     fun clearAll() {
         scope.launch {
+            val queued = batches.values.toList()
+            queued.forEach { it.cancel() }
+            queued.forEach { it.join() }
             val running = jobs.values.toList()
             running.forEach { it.cancel() }
             running.forEach { it.join() }

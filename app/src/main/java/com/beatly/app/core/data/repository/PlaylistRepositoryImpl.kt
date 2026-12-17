@@ -2,7 +2,6 @@ package com.beatly.app.core.data.repository
 
 import com.beatly.app.core.data.local.dao.PlaylistDao
 import com.beatly.app.core.data.local.dao.TrackDao
-import com.beatly.app.core.data.local.entity.PlaylistEntity
 import com.beatly.app.core.data.local.entity.PlaylistTrackEntity
 import com.beatly.app.core.data.mapper.toDomain
 import com.beatly.app.core.data.mapper.toEntity
@@ -27,9 +26,15 @@ class PlaylistRepositoryImpl(
         playlistDao.observeTrackCount(playlistId)
 
     override suspend fun createPlaylist(name: String): Long =
-        playlistDao.insertPlaylist(
-            PlaylistEntity(name = name.trim(), createdAt = System.currentTimeMillis()),
-        )
+        playlistDao.createPlaylist(name.trim())
+
+    override suspend fun importPlaylist(name: String, tracks: List<Track>): Long =
+        importPlaylists(listOf(name to tracks)).single()
+
+    override suspend fun importPlaylists(playlists: List<Pair<String, List<Track>>>): List<Long> =
+        playlistDao.importPlaylists(playlists.map { (name, tracks) ->
+            name.trim() to tracks.distinctBy(Track::id).map { it.toEntity() }
+        })
 
     override suspend fun deletePlaylist(playlistId: Long) =
         playlistDao.deletePlaylist(playlistId)

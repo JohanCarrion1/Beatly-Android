@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,7 @@ import com.beatly.app.core.designsystem.Primary
 import com.beatly.app.core.designsystem.component.BeatlyTextField
 import com.beatly.app.core.designsystem.component.BeatlyTopBar
 import com.beatly.app.core.designsystem.component.SectionHeader
+import com.beatly.app.core.domain.model.AudioQuality
 import com.beatly.app.core.domain.model.TrackSource
 import org.koin.androidx.compose.koinViewModel
 
@@ -56,6 +58,7 @@ fun SettingsScreen(
     val invidiousInstances by viewModel.invidiousInstances.collectAsStateWithLifecycle()
     val jamendoClientId by viewModel.jamendoClientId.collectAsStateWithLifecycle()
     val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
+    val downloadQuality by viewModel.downloadQuality.collectAsStateWithLifecycle()
 
     val sources = remember {
         listOf(
@@ -132,6 +135,21 @@ fun SettingsScreen(
             )
         }
 
+        Column(modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm)) {
+            Text("Calidad al descargar de YouTube", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "Automática ahorra datos en conexiones medidas. Beatly reutiliza audio completo si ya está en caché.",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+            AudioQuality.entries.forEach { quality ->
+                FilterChip(
+                    selected = downloadQuality == quality,
+                    onClick = { viewModel.setDownloadQuality(quality) },
+                    label = { Text(quality.label) },
+                )
+            }
+        }
         SettingsDivider()
 
         SectionHeader(

@@ -16,6 +16,30 @@ interface PlaylistDao {
     @Insert
     suspend fun insertPlaylist(playlist: PlaylistEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMissingTracks(tracks: List<TrackEntity>)
+
+    @Insert
+    suspend fun insertPlaylistTracks(entries: List<PlaylistTrackEntity>)
+
+    @Query("SELECT COALESCE(MAX(createdAt), 0) FROM playlists")
+    suspend fun latestCreationTime(): Long
+
+    @Transaction
+    suspend fun createPlaylist(name: String): Long =
+        insertPlaylist(PlaylistEntity(name = name, createdAt = maxOf(System.currentTimeMillis(), latestCreationTime() + 1)))
+
+    @Transaction
+    suspend fun importPlaylists(playlists: List<Pair<String, List<TrackEntity>>>): List<Long> =
+        playlists.map { (name, tracks) ->
+            val id = createPlaylist(name)
+            insertMissingTracks(tracks)
+            insertPlaylistTracks(tracks.mapIndexed { position, track ->
+                PlaylistTrackEntity(playlistId = id, trackId = track.id, position = position)
+            })
+            id
+        }
+
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun deletePlaylist(playlistId: Long)
 

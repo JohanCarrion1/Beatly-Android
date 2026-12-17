@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.beatly.app.BuildConfig
 import com.beatly.app.core.data.download.DownloadManager
 import com.beatly.app.core.data.preferences.UserPreferences
+import com.beatly.app.core.domain.model.AudioQuality
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.repository.DownloadRepository
 import com.beatly.app.core.domain.session.SessionManager
@@ -38,6 +39,13 @@ class SettingsViewModel(
 
     val autoplay: StateFlow<Boolean> = userPreferences.autoplayEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
+    val downloadQuality: StateFlow<AudioQuality> = userPreferences.downloadQuality
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AudioQuality.AUTO)
+
+    fun setDownloadQuality(quality: AudioQuality) {
+        viewModelScope.launch { userPreferences.setDownloadQuality(quality) }
+    }
 
     fun setAutoplay(enabled: Boolean) {
         viewModelScope.launch { userPreferences.setAutoplay(enabled) }

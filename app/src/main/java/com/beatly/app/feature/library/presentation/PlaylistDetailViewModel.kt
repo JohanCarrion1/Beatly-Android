@@ -2,6 +2,7 @@ package com.beatly.app.feature.library.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.beatly.app.core.data.download.DownloadManager
 import com.beatly.app.core.domain.model.Playlist
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.PlaylistRepository
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 class PlaylistDetailViewModel(
     private val playlistRepository: PlaylistRepository,
     private val playerConnection: PlayerConnection,
+    private val downloadManager: DownloadManager,
 ) : ViewModel() {
 
     private val playlistId = MutableStateFlow<Long?>(null)
@@ -39,6 +41,14 @@ class PlaylistDetailViewModel(
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val downloads = downloadManager.states
+    val activePlaylists = downloadManager.activePlaylists
+
+    fun downloadAll() {
+        val id = playlistId.value ?: return
+        downloadManager.downloadPlaylist(id, tracks.value)
+    }
 
     fun start(id: Long) {
         if (playlistId.value != id) playlistId.value = id

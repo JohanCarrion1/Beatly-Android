@@ -1,5 +1,7 @@
 package com.beatly.app.feature.library.presentation
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,6 +39,9 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -105,6 +110,11 @@ fun LibraryScreen(
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var importOpen by rememberSaveable { mutableStateOf(false) }
+    val importState by viewModel.importState.collectAsStateWithLifecycle()
+    val chooseCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::importNzikCsv)
+    }
     val likes by viewModel.likes.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
@@ -140,6 +150,11 @@ fun LibraryScreen(
                     if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
                     if (searchOpen) "Cerrar búsqueda" else "Buscar en la biblioteca",
                 )
+            }
+            if (tab == LibraryTab.PLAYLISTS) {
+                IconButton(onClick = { importOpen = true }) {
+                    Icon(Icons.Outlined.Link, "Importar playlist")
+                }
             }
             FilledTonalIconButton(onClick = { showCreateDialog = true }) {
                 Icon(Icons.Outlined.Add, "Nueva playlist")
@@ -227,6 +242,59 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    LaunchedEffect(importState.playlistId) {
+        importState.playlistId?.let { id ->
+            importOpen = false
+            viewModel.dismissImport()
+            onPlaylistClick(id)
+        }
+    }
+
+    if (importOpen) {
+        var link by rememberSaveable { mutableStateOf("") }
+        val close = {
+            if (!importState.importing) {
+                viewModel.dismissImport()
+                importOpen = false
+            }
+        }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("Importar playlist") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = link,
+                        onValueChange = {
+                            link = it
+                            viewModel.dismissImport()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Enlace público de YouTube") },
+                        singleLine = true,
+                        enabled = !importState.importing,
+                        isError = importState.error != null,
+                        supportingText = importState.error?.let { message -> { Text(message) } },
+                    )
+                    TextButton(
+                        onClick = { chooseCsv.launch(arrayOf("text/*", "application/vnd.ms-excel", "application/octet-stream")) },
+                        enabled = !importState.importing,
+                    ) {
+                        Text("Elegir CSV de N-Zik")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.importPlaylist(link) }, enabled = link.isNotBlank() && !importState.importing) {
+                    Text(if (importState.importing) "Importando…" else "Importar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = close, enabled = !importState.importing) { Text("Cancelar") }
+            },
+        )
     }
 
     if (showCreateDialog) {

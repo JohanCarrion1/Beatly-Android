@@ -154,6 +154,7 @@ ksp {
 
 dependencies {
     implementation("de.sciss:jump3r:1.0.5")
+    implementation("com.github.doyaaaaaken:kotlin-csv-jvm:1.10.0")
 
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
@@ -211,7 +212,7 @@ dependencies {
     // this project needs source extraction to keep pace with frequent upstream player changes.
     // The library bundles its own deps; do NOT pin org.mozilla:rhino manually. Requires
     // desugar_jdk_libs_nio below for Android versions below API 33.
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:0.27.1")
+    implementation("com.github.MetrolistGroup.MetrolistExtractor:extractor:f0a00f5")
 
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)

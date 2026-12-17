@@ -4,6 +4,8 @@ import org.koin.android.ext.koin.androidContext
 import com.beatly.app.BuildConfig
 import com.beatly.app.core.common.NetworkConstants
 import com.beatly.app.core.data.connectivity.AudioStreamVerifier
+import com.beatly.app.core.data.connectivity.preferSmallerDownloads
+import kotlinx.coroutines.flow.first
 import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.data.remote.api.ArchiveApi
 import com.beatly.app.core.data.remote.api.AudiusApi
@@ -173,7 +175,8 @@ val networkModule = module {
 
     single<MusicRepository> {
         val prefs = get<UserPreferences>()
-        val contentResolver = androidContext().contentResolver
+        val appContext = androidContext()
+        val contentResolver = appContext.contentResolver
         // Solo fuentes de música "real" y con metadatos limpios (Deezer + YouTube + Audius),
         // como Spotify/YouTube Music: fuentes de nicho (Archive, Jamendo, ccMixter, Pixabay,
         // Uppbeat, Bandcamp) metían resultados ajenos al artista buscado.
@@ -194,6 +197,9 @@ val networkModule = module {
             piped = get<SearchSource>(named("pipedSource")) as PipedSource,
             invidious = get<SearchSource>(named("invidiousSource")) as InvidiousSource,
             archive = get<SearchSource>(named("archiveSource")) as ArchiveSource,
+            preferLowDownloadBitrate = {
+                prefs.downloadQuality.first().prefersLowBitrate(preferSmallerDownloads(appContext))
+            },
             enabledSourcesProvider = { prefs.enabledSourcesSnapshot() },
             canReadLocalAudio = { path ->
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

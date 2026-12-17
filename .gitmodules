@@ -1,0 +1,3 @@
+[submodule "vendor/n-zik"]
+	path = vendor/n-zik
+	url = https://github.com/N-Zik-Group/N-Zik.git
