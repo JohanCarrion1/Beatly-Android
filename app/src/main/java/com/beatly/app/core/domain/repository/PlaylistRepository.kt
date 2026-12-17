@@ -9,6 +9,8 @@ interface PlaylistRepository {
     fun observePlaylistTracks(playlistId: Long): Flow<List<Track>>
     fun observeTrackCount(playlistId: Long): Flow<Int>
     suspend fun createPlaylist(name: String): Long
+    suspend fun importPlaylist(name: String, tracks: List<Track>): Long
+    suspend fun importPlaylists(playlists: List<Pair<String, List<Track>>>): List<Long>
     suspend fun deletePlaylist(playlistId: Long)
     suspend fun addTrack(playlistId: Long, track: Track)
     suspend fun removeTrack(playlistId: Long, trackId: String)

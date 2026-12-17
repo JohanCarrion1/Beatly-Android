@@ -1,8 +1,8 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.34** (código Android **35**), preparada sobre la rama
-`claude/beatly-1.1.7`. Conserva las funciones de 1.1.7 y el paquete `com.beatly.app`.
-`version.properties` es la única fuente de versión para Gradle y Actions.
+La versión actual es **1.1.35** (código Android **36**). Mantiene el paquete
+`com.beatly.app` y la firma de compatibilidad de **1.1.34**.
+`version.properties` es la fuente de versión para Gradle y Actions.
 
 Para preparar cada versión siguiente:
 
@@ -12,6 +12,11 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.35
+
+- Conserva la primera pantalla y las secciones del reproductor de 1.1.34.
+- Incorpora MetrolistExtractor, apertura de enlaces de YouTube, importación de playlists y descargas por lote con calidad configurable.
 
 ## 1.1.34
 

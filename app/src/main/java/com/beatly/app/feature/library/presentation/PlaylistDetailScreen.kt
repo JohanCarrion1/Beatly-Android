@@ -1,6 +1,11 @@
 package com.beatly.app.feature.library.presentation
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.ui.unit.dp
+import com.beatly.app.core.data.download.TrackDownloadUi
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -26,11 +31,17 @@ import org.koin.androidx.compose.koinViewModel
 fun PlaylistDetailScreen(
     playlistId: Long,
     onBack: () -> Unit,
+    onDownloadRequested: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: PlaylistDetailViewModel = koinViewModel(),
 ) {
     val playlist by viewModel.playlist.collectAsStateWithLifecycle()
     val tracks by viewModel.tracks.collectAsStateWithLifecycle()
+
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val activePlaylists by viewModel.activePlaylists.collectAsStateWithLifecycle()
+    val downloaded = tracks.count { downloads[it.id] is TrackDownloadUi.Downloaded }
+    val isDownloading = playlistId in activePlaylists
 
     LaunchedEffect(playlistId) {
         viewModel.start(playlistId)
@@ -59,6 +70,23 @@ fun PlaylistDetailScreen(
                         onPlay = viewModel::playAll,
                         onShuffle = viewModel::shuffle,
                     )
+                }
+                item(key = "offline") {
+                    OutlinedButton(
+                        onClick = {
+                            onDownloadRequested()
+                            viewModel.downloadAll()
+                        },
+                        enabled = !isDownloading && downloaded < tracks.size,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(when {
+                            downloaded == tracks.size -> "Disponible sin conexión"
+                            isDownloading -> "Descargando $downloaded de ${tracks.size}"
+                            downloaded > 0 -> "Descargar restantes · $downloaded de ${tracks.size}"
+                            else -> "Descargar playlist"
+                        })
+                    }
                 }
                 items(tracks, key = { it.id }) { track ->
                     TrackListItem(

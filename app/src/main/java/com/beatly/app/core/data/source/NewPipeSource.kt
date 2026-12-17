@@ -7,6 +7,7 @@ import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.source.SearchSource
 import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.domain.util.TrackNoise
+import com.beatly.app.core.domain.util.YouTubeLink
 import com.beatly.app.core.domain.util.networkResult
 import com.beatly.app.core.recommendation.SongRadioSource
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,8 @@ import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Primary YouTube back-end based on the [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor).
+ * Primary YouTube back-end based on [MetrolistExtractor](https://github.com/MetrolistGroup/MetrolistExtractor),
+ * the NewPipe fork used by N-Zik.
  *
  * Unlike Invidious/Piped (which call a third-party server), this runs the whole extraction **on the
  * device**, which is exactly what makes it work from a residential IP where the YouTube front-ends
@@ -140,33 +142,74 @@ class NewPipeSource : SearchSource, SongRadioSource {
     /** Resolves a YouTube video id to a full-length, playable [Track]. */
     suspend fun resolveById(
         videoId: String,
+        preferLowBitrate: Boolean = false,
         accept: suspend (Track) -> Boolean = { true },
     ): Track? {
-        if (!videoId.matches(VIDEO_ID)) return null
-        val info = withTimeoutOrNull(EXTRACTION_TIMEOUT_MS) {
-            extractorSemaphore.withPermit {
-                networkResult {
-                    runInterruptible(Dispatchers.IO) { StreamInfo.getInfo(ServiceList.YouTube, watchUrl(videoId)) }
-                }
-            }
-        } ?: return null
-
-        val description = Track(
-            id = "$INVIDIOUS_PREFIX$videoId",
-            title = info.name?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE,
-            artist = info.uploaderName.orEmpty(),
-            audioUrl = "",
-            source = TrackSource.INVIDIOUS,
-            artworkUrl = info.bestThumbnail() ?: thumbnail(videoId),
-            durationSeconds = info.duration.toInt().takeIf { it > 0 },
-            popularity = info.viewCount.takeIf { it > 0 },
-        )
-        for (url in progressiveUrls(info)) {
+        val info = streamInfo(videoId) ?: return null
+        val description = info.toTrack(videoId)
+        for (url in progressiveUrls(info, preferLowBitrate)) {
             val candidate = description.copy(audioUrl = url)
             if (withTimeoutOrNull(3_000L) { accept(candidate) } == true) return candidate
         }
         return null
     }
+
+    suspend fun videoMetadata(videoId: String): Track? = streamInfo(videoId)?.toTrack(videoId)
+
+    data class ImportedPlaylist(val name: String, val tracks: List<Track>)
+
+    suspend fun importPlaylist(playlistId: String): ImportedPlaylist? =
+        withTimeoutOrNull(PLAYLIST_TIMEOUT_MS) {
+            networkResult {
+                val extractor = ServiceList.YouTube.getPlaylistExtractor(
+                    "https://www.youtube.com/playlist?list=$playlistId",
+                )
+                var page = extractorSemaphore.withPermit {
+                    runInterruptible(Dispatchers.IO) {
+                        extractor.fetchPage()
+                        extractor.initialPage
+                    }
+                }
+                val tracks = linkedMapOf<String, Track>()
+                val continuations = mutableSetOf<Triple<String?, String?, String?>>()
+                while (true) {
+                    page.items.filterIsInstance<StreamInfoItem>().mapNotNull { it.toTrack() }
+                        .forEach { tracks.putIfAbsent(it.id, it) }
+                    val next = page.nextPage?.takeIf(Page::isValid) ?: break
+                    val cursor = Triple(next.url, next.id, next.body?.toString(Charsets.UTF_8))
+                    check(continuations.size < MAX_PLAYLIST_PAGES && continuations.add(cursor))
+                    page = extractorSemaphore.withPermit {
+                        runInterruptible(Dispatchers.IO) { extractor.getPage(next) }
+                    }
+                }
+                tracks.values.toList().takeIf { it.isNotEmpty() }?.let {
+                    ImportedPlaylist(extractor.name.orEmpty().ifBlank { "Playlist de YouTube" }, it)
+                }
+            }
+        }
+
+    private suspend fun streamInfo(videoId: String): StreamInfo? {
+        if (!videoId.matches(VIDEO_ID)) return null
+        return withTimeoutOrNull(EXTRACTION_TIMEOUT_MS) {
+            extractorSemaphore.withPermit {
+                networkResult {
+                    runInterruptible(Dispatchers.IO) { StreamInfo.getInfo(ServiceList.YouTube, watchUrl(videoId)) }
+                }
+            }
+        }
+    }
+
+    private fun StreamInfo.toTrack(videoId: String): Track =
+        Track(
+            id = "$INVIDIOUS_PREFIX$videoId",
+            title = name?.takeIf { it.isNotBlank() } ?: DEFAULT_TITLE,
+            artist = uploaderName.orEmpty(),
+            audioUrl = "",
+            source = TrackSource.INVIDIOUS,
+            artworkUrl = bestThumbnail() ?: thumbnail(videoId),
+            durationSeconds = duration.toInt().takeIf { it > 0 },
+            popularity = viewCount.takeIf { it > 0 },
+        )
 
     /**
      * Finds a full-length stream for [track] (used to upgrade 30s previews / metadata matches).
@@ -176,6 +219,7 @@ class NewPipeSource : SearchSource, SongRadioSource {
         track: Track,
         relaxed: Boolean = false,
         loose: Boolean = false,
+        preferLowBitrate: Boolean = false,
         accept: suspend (Track) -> Boolean = { true },
     ): Track? {
         fun fitsLength(seconds: Int?, uploader: String): Boolean =
@@ -205,7 +249,7 @@ class NewPipeSource : SearchSource, SongRadioSource {
             for (item in items) {
                 val id = item.videoId() ?: continue
                 if (!tried.add(id)) continue
-                resolveById(id) { candidate ->
+                resolveById(id, preferLowBitrate) { candidate ->
                     TrackMatcher.isMatch(track.title, candidate.title, track.artist, candidate.artist) &&
                         fitsLength(candidate.durationSeconds, candidate.artist) && accept(candidate)
                 }?.let { return it }
@@ -224,8 +268,16 @@ class NewPipeSource : SearchSource, SongRadioSource {
 
     private fun fetchItems(query: String, musicOnly: Boolean): List<StreamInfoItem> {
         val service = ServiceList.YouTube
-        val filters = if (musicOnly) listOf(MUSIC_FILTER) else emptyList()
-        val handler = service.searchQHFactory.fromQuery(query.trim(), filters, "")
+        val factory = service.searchQHFactory
+        val handler = synchronized(factory) {
+            val filters = if (musicOnly) {
+                factory.availableContentFilter.filterGroups.asSequence()
+                    .flatMap { it.filterItems.asSequence() }
+                    .firstOrNull { it.name == MUSIC_FILTER }
+                    ?.let(::listOf).orEmpty()
+            } else emptyList()
+            factory.fromQuery(query.trim(), filters, emptyList())
+        }
         val extractor = service.getSearchExtractor(handler)
         extractor.fetchPage()
         return extractor.initialPage.items
@@ -248,24 +300,20 @@ class NewPipeSource : SearchSource, SongRadioSource {
         )
     }
 
-    private fun StreamInfoItem.videoId(): String? {
-        val link = url ?: return null
-        return when {
-            YOUTUBE_WATCH in link ->
-                link.substringAfter(YOUTUBE_WATCH).substringBefore('&').takeIf { it.isNotBlank() }
-            YOUTUBE_SHORT in link ->
-                link.substringAfter(YOUTUBE_SHORT).substringBefore('?').takeIf { it.isNotBlank() }
-            else -> null
-        }
-    }
+    private fun StreamInfoItem.videoId(): String? = url?.let(YouTubeLink::parse)?.videoId
 
     /**
      * Prefers progressive `audio/mp4` (plays everywhere in ExoPlayer), then MP3, then WebM/Opus.
      */
-    private fun progressiveUrls(info: StreamInfo): List<String> {
+    private fun progressiveUrls(info: StreamInfo, preferLowBitrate: Boolean): List<String> {
+        val preference = if (preferLowBitrate) {
+            compareBy<AudioStream>({ it.averageBitrate.takeIf { bitrate -> bitrate > 0 } ?: Int.MAX_VALUE }, { it.rankByMime() })
+        } else {
+            compareBy<AudioStream>({ it.rankByMime() }, { -it.averageBitrate })
+        }
         val audio = info.audioStreams
             .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            .sortedWith(compareBy({ it.rankByMime() }, { -it.averageBitrate }))
+            .sortedWith(preference)
             .mapNotNull { it.content?.takeIf(::isHttpUrl) }
         // Some uploads only expose a progressive file carrying both picture and sound.
         val muxed = info.videoStreams
@@ -292,8 +340,7 @@ class NewPipeSource : SearchSource, SongRadioSource {
     private fun StreamInfo.bestThumbnail(): String? =
         thumbnails.maxByOrNull { it.height }?.url
 
-    private fun StreamInfoItem.bestThumbnail(): String? =
-        thumbnails.maxByOrNull { it.height }?.url
+    private fun StreamInfoItem.bestThumbnail(): String? = thumbnailUrl?.takeIf { it.isNotBlank() }
 
     private fun thumbnail(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 
@@ -316,8 +363,8 @@ class NewPipeSource : SearchSource, SongRadioSource {
         const val EXTRACTION_TIMEOUT_MS = 20_000L
         const val DEFAULT_TITLE = "YouTube"
         const val INVIDIOUS_PREFIX = "invidious:"
-        const val YOUTUBE_WATCH = "watch?v="
-        const val YOUTUBE_SHORT = "youtu.be/"
+        const val PLAYLIST_TIMEOUT_MS = 120_000L
+        const val MAX_PLAYLIST_PAGES = 100
         const val LANGUAGE_CODE = "es"
         const val COUNTRY_CODE = "ES"
         const val TAG = "BeatlyNewPipe"

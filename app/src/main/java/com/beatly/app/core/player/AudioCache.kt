@@ -58,7 +58,7 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
             val track = PlaybackRequest.decode(spec.uri.toString()) ?: spec.key?.let { requests[it] }
             if (track == null) spec else {
                 val playable = (if (playback) playbackOverrides[track.id] else downloadOverrides.remove(track.id))
-                    ?: runBlocking { repository.resolvePlayable(track) }
+                    ?: runBlocking { if (playback) repository.resolvePlayable(track) else repository.resolveDownload(track) }
                 if (playable.localUri.isNullOrBlank() && (playable.audioUrl.isBlank() || playable.previewOnly)) {
                     throw NoAudioException("No se encontró audio completo para ${track.title}")
                 }
@@ -95,7 +95,7 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
 
     suspend fun refresh(track: Track): Boolean {
         val previous = downloadUrls[track.id]
-        val playable = repository.resolvePlayable(track, forceRefresh = true, excludedAudioUrls = previous?.let(::setOf).orEmpty())
+        val playable = repository.resolveDownload(track, forceRefresh = true, excludedAudioUrls = previous?.let(::setOf).orEmpty())
         if (playable.audioUrl.isBlank() && playable.localUri.isNullOrBlank()) return false
         downloadOverrides[track.id] = playable
         return true

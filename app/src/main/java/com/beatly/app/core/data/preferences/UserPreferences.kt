@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.beatly.app.core.domain.model.AudioQuality
 import com.beatly.app.core.domain.model.TrackSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -40,6 +41,14 @@ class UserPreferences(
 
     /** Keep playing similar music when the queue runs out. */
     val autoplayEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_AUTOPLAY] ?: true }
+
+    val downloadQuality: Flow<AudioQuality> = dataStore.data.map { prefs ->
+        AudioQuality.entries.firstOrNull { it.name == prefs[KEY_DOWNLOAD_QUALITY] } ?: AudioQuality.AUTO
+    }
+
+    suspend fun setDownloadQuality(quality: AudioQuality) {
+        dataStore.edit { it[KEY_DOWNLOAD_QUALITY] = quality.name }
+    }
 
     val tasteProfile: Flow<String?> = dataStore.data.map { it[KEY_TASTE] }
 
@@ -225,6 +234,7 @@ class UserPreferences(
         val KEY_REPEAT = intPreferencesKey("player_repeat")
         val KEY_PLAYBACK_SPEED = floatPreferencesKey("player_speed")
         val KEY_LAST_QUEUE = stringPreferencesKey("player_last_queue")
+        val KEY_DOWNLOAD_QUALITY = stringPreferencesKey("download_quality")
         val KEY_AUTOPLAY = booleanPreferencesKey("player_autoplay")
         val KEY_TASTE = stringPreferencesKey("taste_profile")
         val KEY_RECENT = stringPreferencesKey("player_recent")

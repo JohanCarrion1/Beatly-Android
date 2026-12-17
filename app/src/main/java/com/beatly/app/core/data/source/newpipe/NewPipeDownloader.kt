@@ -1,11 +1,15 @@
 package com.beatly.app.core.data.source.newpipe
 
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request as OkHttpRequest
+import okhttp3.Response as OkHttpResponse
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.schabi.newpipe.extractor.downloader.CancellableCall
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
@@ -35,31 +39,56 @@ class NewPipeDownloader : Downloader() {
         .build()
 
     @Throws(IOException::class, ReCaptchaException::class)
-    override fun execute(request: Request): Response {
+    override fun execute(request: Request): Response =
+        newCall(request).execute().use { it.toExtractorResponse(request) }
+
+    override fun executeAsync(request: Request, callback: AsyncCallback): CancellableCall {
+        val call = newCall(request)
+        val handle = CancellableCall(call)
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, error: IOException) {
+                handle.setFinished()
+                if (!call.isCanceled()) callback.onError(error)
+            }
+
+            override fun onResponse(call: Call, response: OkHttpResponse) {
+                try {
+                    response.use {
+                        if (!call.isCanceled()) callback.onSuccess(it.toExtractorResponse(request))
+                    }
+                } catch (error: Exception) {
+                    if (!call.isCanceled()) callback.onError(error)
+                } finally {
+                    handle.setFinished()
+                }
+            }
+        })
+        return handle
+    }
+
+    private fun newCall(request: Request): Call {
         val method = request.httpMethod()
         val data = request.dataToSend()
-        val body = if (data != null && data.isNotEmpty()) data.toRequestBody() else null
-
-        val builder = OkHttpRequest.Builder()
-            .url(request.url())
-            .method(method, body)
+        val body = when {
+            data != null -> data.toRequestBody()
+            method in METHODS_REQUIRING_BODY -> ByteArray(0).toRequestBody()
+            else -> null
+        }
+        val builder = OkHttpRequest.Builder().url(request.url()).method(method, body)
         request.headers().forEach { (name, values) ->
             values.forEach { value -> builder.addHeader(name, value) }
         }
+        return client.newCall(builder.build())
+    }
 
-        client.newCall(builder.build()).execute().use { response ->
-            val finalUrl = response.request.url.toString()
-            if (response.code == HTTP_TOO_MANY_REQUESTS || finalUrl.contains("/sorry/")) {
-                throw ReCaptchaException("reCaptcha challenge requested", request.url())
-            }
-            return Response(
-                response.code,
-                response.message,
-                response.headers.toMultimap(),
-                response.body?.string(),
-                finalUrl,
-            )
+    private fun OkHttpResponse.toExtractorResponse(request: Request): Response {
+        val finalUrl = this.request.url.toString()
+        if (code == HTTP_TOO_MANY_REQUESTS || this.request.url.encodedPath.startsWith("/sorry/")) {
+            throw ReCaptchaException("reCaptcha challenge requested", request.url())
         }
+        val bytes = body?.bytes()
+        val charset = body?.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+        return Response(code, message, headers.toMultimap(), bytes?.toString(charset), bytes, finalUrl)
     }
 
     /** Minimal in-memory cookie store; enough to persist YouTube's consent/visitor cookies. */
@@ -83,6 +112,7 @@ class NewPipeDownloader : Downloader() {
     }
 
     private companion object {
+        val METHODS_REQUIRING_BODY = setOf("POST", "PUT", "PATCH", "PROPPATCH", "REPORT")
         const val TIMEOUT_SECONDS = 15L
         const val HTTP_TOO_MANY_REQUESTS = 429
     }

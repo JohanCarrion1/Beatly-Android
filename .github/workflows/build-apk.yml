@@ -85,7 +85,7 @@ jobs:
           release_tag="v$BEATLY_VERSION"
           if ! gh release view "$release_tag" >/dev/null 2>&1; then
             gh release create "$release_tag" --target "$GITHUB_SHA" --prerelease \
-              --title "Beatly $BEATLY_VERSION" --notes "APK completo de Beatly $BEATLY_VERSION."
+              --title "Beatly $BEATLY_VERSION" --notes "APK completo de Beatly $BEATLY_VERSION. Código fuente y licencia en https://github.com/$GITHUB_REPOSITORY/tree/$release_tag."
           fi
           gh release upload "$release_tag" "dist-apk/Beatly-$BEATLY_VERSION.apk" dist-apk/SHA256SUMS.txt --clobber
 

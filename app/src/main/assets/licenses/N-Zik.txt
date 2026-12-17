@@ -1,0 +1,19 @@
+Beatly is distributed under the GNU General Public License, version 3.
+
+N-Zik, by N-Zik Group
+https://github.com/N-Zik-Group/N-Zik
+Source revision: 592be7e48a958024a70a8f151b9c2782eedd9816
+License: GPL-3.0
+
+MetrolistExtractor, by Metrolist Group and NewPipe contributors
+https://github.com/MetrolistGroup/MetrolistExtractor/tree/f0a00f5
+License: GPL-3.0
+Beatly uses the extractor dependency also used by N-Zik.
+The AudioQuality and DownloadNetworkPolicy implementations adapt N-Zik's
+AudioQualityFormat and NetworkQualityHelper to Beatly. The NzikPlaylistCsv
+reader adapts the YouTube-track CSV format from ImportSongsFromCSV.
+
+Beatly source and build scripts
+https://github.com/JohanCarrion1/Beatly-Android
+Choose the tag matching the APK version and clone with --recurse-submodules
+to fetch the pinned N-Zik source and its submodules.

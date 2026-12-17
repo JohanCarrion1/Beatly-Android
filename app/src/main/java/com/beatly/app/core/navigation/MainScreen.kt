@@ -110,6 +110,15 @@ fun MainScreen(modifier: Modifier = Modifier) {
         if (!granted) Toast.makeText(context, "Permite el acceso a Música para exportar el MP3.", Toast.LENGTH_LONG).show()
     }
 
+    fun requestDownloadNotifications() {
+        if (!notificationAsked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationAsked = true
+            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     fun startDownload(track: Track, type: DownloadType) {
         if (type == DownloadType.LOCAL && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
@@ -118,12 +127,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
             requestStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             return
         }
-        if (!notificationAsked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationAsked = true
-            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        requestDownloadNotifications()
         playerViewModel.download(track, type)
     }
 
@@ -267,6 +271,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
             ) { entry ->
                 val playlistId = entry.arguments?.getLong(BeatlyDestinations.ARG_PLAYLIST_ID) ?: 0L
                 PlaylistDetailScreen(
+                    onDownloadRequested = ::requestDownloadNotifications,
                     playlistId = playlistId,
                     onBack = { navController.popBackStack() },
                 )

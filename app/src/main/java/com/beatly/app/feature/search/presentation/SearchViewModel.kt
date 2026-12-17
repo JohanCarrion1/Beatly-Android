@@ -19,6 +19,7 @@ import com.beatly.app.core.domain.repository.PlaylistRepository
 import com.beatly.app.core.domain.util.ArtistFilter
 import com.beatly.app.core.domain.util.SearchRanker
 import com.beatly.app.core.domain.util.TrackMatcher
+import com.beatly.app.core.domain.util.YouTubeLink
 import com.beatly.app.core.domain.util.networkResult
 import kotlin.coroutines.cancellation.CancellationException
 import com.beatly.app.core.player.PlayerConnection
@@ -177,6 +178,23 @@ class SearchViewModel(
     private suspend fun runSearch(query: String) {
         _uiState.update { it.copy(isLoading = true, error = null, endReached = false) }
         try {
+            YouTubeLink.parse(query)?.let { link ->
+                val tracks = if (link.videoId == null) emptyList() else musicRepository.search(query, 1)
+                _uiState.update { state ->
+                    if (state.query != query) return@update state
+                    state.copy(
+                        tracks = tracks,
+                        isLoading = false,
+                        endReached = true,
+                        error = when {
+                            link.videoId == null -> "Importa este enlace desde Biblioteca → Playlists."
+                            tracks.isEmpty() -> "No se pudo abrir esta canción de YouTube."
+                            else -> null
+                        },
+                    )
+                }
+                return
+            }
             supervisorScope {
                 val sources = async {
                     networkResult { musicRepository.search(query, 1) }.orEmpty()
