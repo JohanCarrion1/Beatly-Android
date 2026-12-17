@@ -11,6 +11,7 @@ import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.repository.MusicRepository
 import com.beatly.app.core.domain.source.SearchSource
+import com.beatly.app.core.domain.source.YouTubeVideoResolver
 import com.beatly.app.core.domain.util.PlayableResolver
 import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.domain.util.YouTubeLink
@@ -19,7 +20,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
@@ -40,6 +43,11 @@ class MusicRepositoryImpl(
     private val preferLowDownloadBitrate: suspend () -> Boolean = { false },
 ) : MusicRepository {
     private data class CachedStream(val track: Track, val expiresAt: Long)
+    private class StreamCheck {
+        val mutex = Mutex()
+        var playable: Boolean? = null
+    }
+
     private val streams = ConcurrentHashMap<String, CachedStream>()
 
     override suspend fun search(query: String, page: Int): List<Track> {
@@ -128,21 +136,31 @@ class MusicRepositoryImpl(
             streams[renditionKey] = CachedStream(track, System.currentTimeMillis() + 5 * 60_000L)
             return track
         }
-        val verifiedUrls = ConcurrentHashMap<String, Boolean>()
-        val verify: suspend (Track) -> Boolean = { candidate ->
-            candidate.audioUrl !in excludedAudioUrls && (
-                verifiedUrls[candidate.audioUrl] ?: verifier.isPlayable(candidate).also {
-                    verifiedUrls[candidate.audioUrl] = it
-                }
-            )
+        val verifiedUrls = ConcurrentHashMap<String, StreamCheck>()
+        val verify: suspend (Track) -> Boolean = verify@{ candidate ->
+            val url = candidate.audioUrl
+            if (url.isBlank() || url in excludedAudioUrls) return@verify false
+            val check = verifiedUrls.computeIfAbsent(url) { StreamCheck() }
+            // Different gateways sometimes return the same CDN URL.
+            check.mutex.withLock {
+                check.playable ?: verifier.isPlayable(candidate).also { check.playable = it }
+            }
         }
         val resolver = PlayableResolver(verify, timeoutMs = 24_000L)
+        val candidateResolver = PlayableResolver(verify, timeoutMs = 8_000L)
+        val resolveVideo: YouTubeVideoResolver = { id, accept ->
+            // Discovery and stream delivery can succeed on different gateways for the same ID.
+            candidateResolver.resolve(
+                track,
+                direct = videoLookups(id, preferLowBitrate, accept),
+                search = emptyList(),
+                excludedAudioUrls = excludedAudioUrls,
+            )
+        }
         val direct = buildList<suspend () -> Track?> {
             if (track.source == TrackSource.INVIDIOUS && track.id.startsWith("invidious:")) {
                 val id = track.id.removePrefix("invidious:")
-                newPipe?.let { source -> add { source.resolveById(id, preferLowBitrate, verify) } }
-                piped?.let { source -> add { source.resolveById(id, verify) } }
-                invidious?.let { source -> add { source.resolveById(id, verify) } }
+                addAll(videoLookups(id, preferLowBitrate, verify))
             }
             if (track.source == TrackSource.ARCHIVE && track.id.startsWith("archive:")) {
                 archive?.let { source -> add { source.resolveById(track.id.removePrefix("archive:")) } }
@@ -150,10 +168,10 @@ class MusicRepositoryImpl(
         }
         val query = track.artist + " " + TrackMatcher.canonicalTitle(track.title)
         val search = buildList<suspend () -> Track?> {
-            newPipe?.let { source -> add { source.resolveFullAudio(track, preferLowBitrate = preferLowBitrate, accept = verify) } }
-            jiosaavn?.let { source -> add { source.resolveFullAudio(track) } }
-            piped?.let { source -> add { source.resolveFullAudio(track, verify) } }
-            invidious?.let { source -> add { source.resolveFullAudio(track, verify) } }
+            newPipe?.let { source -> add { source.resolveFullAudio(track, resolveVideo = resolveVideo, accept = verify) } }
+            jiosaavn?.let { source -> add { source.resolveFullAudio(track, verify) } }
+            piped?.let { source -> add { source.resolveFullAudio(track, resolveVideo, verify) } }
+            invidious?.let { source -> add { source.resolveFullAudio(track, resolveVideo, verify) } }
             audius?.let { source ->
                 add {
                     val matches = source.search(query.trim(), 1)
@@ -173,11 +191,11 @@ class MusicRepositoryImpl(
         }
         // Only used when nothing above matched the length of the catalogue recording.
         val backup = buildList<suspend () -> Track?> {
-            newPipe?.let { source -> add { source.resolveFullAudio(track, relaxed = true, preferLowBitrate = preferLowBitrate, accept = verify) } }
+            newPipe?.let { source -> add { source.resolveFullAudio(track, relaxed = true, resolveVideo = resolveVideo, accept = verify) } }
         }
         // Same title, artist and version, but an upload whose length differs more than usual.
         val lastResort = buildList<suspend () -> Track?> {
-            newPipe?.let { source -> add { source.resolveFullAudio(track, relaxed = true, loose = true, preferLowBitrate = preferLowBitrate, accept = verify) } }
+            newPipe?.let { source -> add { source.resolveFullAudio(track, relaxed = true, loose = true, resolveVideo = resolveVideo, accept = verify) } }
         }
         val playable = withTimeoutOrNull(80_000L) {
             resolver.resolve(track, direct, search, excludedAudioUrls, backup, lastResort)
@@ -187,5 +205,15 @@ class MusicRepositoryImpl(
         streams[renditionKey] = CachedStream(playable, System.currentTimeMillis() + 30 * 60_000L)
         memory?.put(renditionKey, playable.audioUrl)
         return playable
+    }
+
+    private fun videoLookups(
+        id: String,
+        preferLowBitrate: Boolean,
+        accept: suspend (Track) -> Boolean,
+    ): List<suspend () -> Track?> = buildList {
+        newPipe?.let { source -> add { source.resolveById(id, preferLowBitrate, accept) } }
+        piped?.let { source -> add { source.resolveById(id, accept) } }
+        invidious?.let { source -> add { source.resolveById(id, accept) } }
     }
 }

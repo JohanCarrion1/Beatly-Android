@@ -50,7 +50,6 @@ class RadioController(
     private var anchor: Track? = null
 
     /** Set while the service skips a broken song, so it does not count as the user disliking it. */
-    var ignoreNextSkip = false
 
     init {
         scope.launch {
@@ -96,10 +95,6 @@ class RadioController(
         when (reason) {
             Player.DISCONTINUITY_REASON_AUTO_TRANSITION -> learn(old, 1.0)
             Player.DISCONTINUITY_REASON_SEEK -> {
-                if (ignoreNextSkip) {
-                    ignoreNextSkip = false
-                    return
-                }
                 val seconds = trackOf(old)?.durationSeconds?.takeIf { it > 0 } ?: return
                 learn(old, (oldPosition.positionMs / (seconds * 1000.0)).coerceIn(0.0, 1.0))
             }

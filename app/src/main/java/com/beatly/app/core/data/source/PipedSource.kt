@@ -6,6 +6,7 @@ import com.beatly.app.core.data.remote.dto.PipedSearchItem
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.source.SearchSource
+import com.beatly.app.core.domain.source.YouTubeVideoResolver
 import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.domain.util.networkResult
 import kotlinx.coroutines.channels.Channel
@@ -68,8 +69,12 @@ class PipedSource(
         }
     }
 
-    suspend fun resolveFullAudio(track: Track, accept: suspend (Track) -> Boolean = { true }): Track? {
-        val query = listOf(track.artist, TrackMatcher.canonicalTitle(track.title))
+    suspend fun resolveFullAudio(
+        track: Track,
+        resolveVideo: YouTubeVideoResolver = ::resolveById,
+        accept: suspend (Track) -> Boolean = { true },
+    ): Track? {
+        val query = listOf(TrackMatcher.primaryArtist(track.artist), TrackMatcher.canonicalTitle(track.title))
             .filter(String::isNotBlank).joinToString(" ")
         val matches = searchItems(query) { item -> item.toTrack()?.let { matches(track, it) } == true }
             .mapNotNull { it.toTrack() }
@@ -80,7 +85,7 @@ class PipedSource(
             }
             .take(3)
         for (candidate in matches) {
-            resolveById(candidate.id.removePrefix("invidious:")) { stream ->
+            resolveVideo(candidate.id.removePrefix("invidious:")) { stream ->
                 matches(track, stream) && accept(stream)
             }?.let { return it }
         }
@@ -96,11 +101,15 @@ class PipedSource(
         match: (PipedSearchItem) -> Boolean = { true },
     ): List<PipedSearchItem> {
         if (query.isBlank()) return emptyList()
-        return withInstance { instance ->
-            api.search(url = "$instance/search", query = query.trim(), filter = FILTER).items
-                .filter { (it.type == null || it.type == "stream") && it.videoId() != null }
-                .filter(match).take(MAX_ITEMS).takeIf { it.isNotEmpty() }
-        }.orEmpty()
+        for (filter in listOf("music_songs", "videos")) {
+            val items = withInstance { instance ->
+                api.search(url = "$instance/search", query = query.trim(), filter = filter).items
+                    .filter { (it.type == null || it.type == "stream") && it.videoId() != null }
+                    .filter(match).take(MAX_ITEMS).takeIf { it.isNotEmpty() }
+            }
+            if (items != null) return items
+        }
+        return emptyList()
     }
 
     private fun PipedSearchItem.toTrack(): Track? {
@@ -210,7 +219,6 @@ class PipedSource(
 
         private const val INSTANCE_TIMEOUT_MS = 9_000L
         private const val MAX_INSTANCES = 12
-        private const val FILTER = "music_songs"
         private const val MAX_ITEMS = 15
         private const val DEFAULT_TITLE = "Video"
         private const val TAG = "BeatlyPiped"

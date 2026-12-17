@@ -5,6 +5,7 @@ import com.beatly.app.core.data.remote.dto.InvidiousSearchItem
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.source.SearchSource
+import com.beatly.app.core.domain.source.YouTubeVideoResolver
 import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.domain.util.networkResult
 import kotlinx.coroutines.channels.Channel
@@ -69,8 +70,12 @@ class InvidiousSource(
         }
     }
 
-    suspend fun resolveFullAudio(track: Track, accept: suspend (Track) -> Boolean = { true }): Track? {
-        val query = listOf(track.artist, TrackMatcher.canonicalTitle(track.title))
+    suspend fun resolveFullAudio(
+        track: Track,
+        resolveVideo: YouTubeVideoResolver = ::resolveById,
+        accept: suspend (Track) -> Boolean = { true },
+    ): Track? {
+        val query = listOf(TrackMatcher.primaryArtist(track.artist), TrackMatcher.canonicalTitle(track.title))
             .filter(String::isNotBlank).joinToString(" ")
         val matches = searchItems(query) { item -> item.toTrack()?.let { matches(track, it) } == true }
             .mapNotNull { it.toTrack() }
@@ -81,7 +86,7 @@ class InvidiousSource(
             }
             .take(3)
         for (candidate in matches) {
-            resolveById(candidate.id.removePrefix("invidious:")) { stream ->
+            resolveVideo(candidate.id.removePrefix("invidious:")) { stream ->
                 matches(track, stream) && accept(stream)
             }?.let { return it }
         }
@@ -99,7 +104,7 @@ class InvidiousSource(
         if (query.isBlank()) return emptyList()
         return withInstance { instance ->
             api.search(
-                url = "$instance/api/v1/search", query = query.trim(), type = TYPE_VIDEO, filter = FILTER,
+                url = "$instance/api/v1/search", query = query.trim(), type = TYPE_VIDEO, filter = null,
                 page = page.takeIf { it > 1 },
             ).filter { (it.type == null || it.type == "video") && !it.videoId.isNullOrBlank() }
                 .filter(match).take(MAX_ITEMS).takeIf { it.isNotEmpty() }
@@ -192,7 +197,6 @@ class InvidiousSource(
         private const val INSTANCE_TIMEOUT_MS = 9_000L
         private const val MAX_INSTANCES = 6
         private const val TYPE_VIDEO = "video"
-        private const val FILTER = "music_songs"
         private const val MAX_ITEMS = 15
         private const val DEFAULT_TITLE = "Video"
     }

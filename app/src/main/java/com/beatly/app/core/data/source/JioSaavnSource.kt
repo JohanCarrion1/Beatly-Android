@@ -1,7 +1,6 @@
 package com.beatly.app.core.data.source
 
 import android.util.Base64
-import android.util.Log
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.util.TrackMatcher
@@ -42,8 +41,8 @@ class JioSaavnSource(
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
     /** Finds a full-length stream for [track] (used to upgrade 30s previews). */
-    suspend fun resolveFullAudio(track: Track): Track? {
-        val query = listOf(track.artist, TrackMatcher.canonicalTitle(track.title))
+    suspend fun resolveFullAudio(track: Track, accept: suspend (Track) -> Boolean = { true }): Track? {
+        val query = listOf(TrackMatcher.primaryArtist(track.artist), TrackMatcher.canonicalTitle(track.title))
             .filter { it.isNotBlank() }
             .joinToString(separator = " ")
         if (query.isBlank()) return null
@@ -51,23 +50,26 @@ class JioSaavnSource(
         val songs = withContext(Dispatchers.IO) {
             runCatching { searchSongs(query) }.getOrDefault(emptyList())
         }
-        val best = bestSong(track, songs) ?: return null
-
-        val url = withContext(Dispatchers.IO) {
-            runCatching { decryptMediaUrl(best.encryptedMediaUrl) }.getOrNull()
-        } ?: return null
-
-        Log.d(TAG, "JioSaavn audio completo para: " + best.title)
-        return Track(
-            id = track.id,
-            title = best.title,
-            artist = best.artist,
-            audioUrl = url,
-            source = TrackSource.JIOSAAVN,
-            artworkUrl = track.artworkUrl,
-            durationSeconds = best.duration,
-            previewOnly = false,
-        )
+        val ranked = songs.filter {
+            TrackMatcher.isMatch(track.title, it.title, track.artist, it.artist) &&
+                TrackMatcher.acceptsDuration(track.durationSeconds, it.duration, track.artist, it.artist)
+        }.sortedByDescending {
+            TrackMatcher.score(track.title, it.title, track.artist, it.artist) +
+                TrackMatcher.durationBonus(track.durationSeconds, it.duration?.toLong())
+        }
+        for (song in ranked) {
+            val url = decryptMediaUrl(song.encryptedMediaUrl) ?: continue
+            val candidate = track.copy(
+                title = song.title,
+                artist = song.artist,
+                audioUrl = url,
+                source = TrackSource.JIOSAAVN,
+                durationSeconds = song.duration,
+                previewOnly = false,
+            )
+            if (accept(candidate)) return candidate
+        }
+        return null
     }
 
     private fun searchSongs(query: String): List<JioSong> {
@@ -109,25 +111,14 @@ class JioSaavnSource(
 
     private fun extractArtist(more: JsonObject): String {
         val artistMap = more["artistMap"] as? JsonObject
-        val primary = artistMap?.get("primary_artists") as? JsonArray
-        val fromMap = ((primary?.firstOrNull() as? JsonObject)?.get("name") as? JsonPrimitive)?.content
-        if (!fromMap.isNullOrBlank()) return cleanTitle(fromMap)
-        val legacy = more["primary_artists"] as? JsonArray
-        val fromLegacy = ((legacy?.firstOrNull() as? JsonObject)?.get("name") as? JsonPrimitive)?.content
-        return fromLegacy?.takeIf { it.isNotBlank() }?.let(::cleanTitle).orEmpty()
-    }
-
-    /**
-     * Require the same title, artist and recording variant. Duration only ranks valid matches.
-     */
-    private fun bestSong(track: Track, songs: List<JioSong>): JioSong? {
-        val strict = songs
-            .filter { TrackMatcher.isMatch(track.title, it.title, track.artist, it.artist) }
-            .maxByOrNull {
-                TrackMatcher.score(track.title, it.title, track.artist, it.artist) +
-                    TrackMatcher.durationBonus(track.durationSeconds, it.duration?.toLong())
-            }
-        return strict
+        val primary = artistMap?.get("primary_artists") ?: more["primary_artists"]
+        return when (primary) {
+            is JsonArray -> primary.mapNotNull {
+                ((it as? JsonObject)?.get("name") as? JsonPrimitive)?.content?.let(::cleanTitle)
+            }.filter(String::isNotBlank).joinToString(", ")
+            is JsonPrimitive -> cleanTitle(primary.content)
+            else -> ""
+        }
     }
 
     /** JioSaavn encrypts the CDN url with fixed DES ("38346591"), ECB/PKCS5. */
@@ -162,7 +153,6 @@ class JioSaavnSource(
     }
 
     private companion object {
-        const val TAG = "BeatlyJioSaavn"
         const val SEARCH_URL = "https://www.jiosaavn.com/api.php?__call=search.getResults&q="
         const val SEARCH_PARAMS = "&_marker=0&api_version=4&ctx=web6dot0&n=20&format=json"
         const val USER_AGENT =

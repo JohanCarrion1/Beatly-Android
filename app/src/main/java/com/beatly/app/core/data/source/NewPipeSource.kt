@@ -5,6 +5,7 @@ import com.beatly.app.core.data.source.newpipe.NewPipeDownloader
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.source.SearchSource
+import com.beatly.app.core.domain.source.YouTubeVideoResolver
 import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.domain.util.TrackNoise
 import com.beatly.app.core.domain.util.YouTubeLink
@@ -220,6 +221,7 @@ class NewPipeSource : SearchSource, SongRadioSource {
         relaxed: Boolean = false,
         loose: Boolean = false,
         preferLowBitrate: Boolean = false,
+        resolveVideo: YouTubeVideoResolver = { id, predicate -> resolveById(id, preferLowBitrate, predicate) },
         accept: suspend (Track) -> Boolean = { true },
     ): Track? {
         fun fitsLength(seconds: Int?, uploader: String): Boolean =
@@ -228,14 +230,13 @@ class NewPipeSource : SearchSource, SongRadioSource {
                     TrackMatcher.acceptsBackupDuration(track.durationSeconds, seconds)) ||
                 (loose && TrackMatcher.acceptsLooseDuration(track.durationSeconds, seconds))
 
-        val query = listOf(track.artist, TrackMatcher.canonicalTitle(track.title))
-            .filter { it.isNotBlank() }
-            .joinToString(separator = " ")
+        val title = TrackMatcher.canonicalTitle(track.title)
+        val primaryArtist = TrackMatcher.primaryArtist(track.artist)
+        val query = "$primaryArtist $title".trim()
         if (query.isBlank()) return null
 
         val tried = HashSet<String>()
-        // YouTube Music songs first. When none of them is THE recording (or its stream fails),
-        // fall back to ordinary YouTube videos instead of giving up.
+        // Search with the primary credit. Verify the complete recording identity before playback.
         for (musicOnly in listOf(true, false)) {
             val items = extractorSemaphore.withPermit {
                 networkResult { runInterruptible(Dispatchers.IO) { fetchItems(query, musicOnly) } }.orEmpty()
@@ -249,7 +250,7 @@ class NewPipeSource : SearchSource, SongRadioSource {
             for (item in items) {
                 val id = item.videoId() ?: continue
                 if (!tried.add(id)) continue
-                resolveById(id, preferLowBitrate) { candidate ->
+                resolveVideo(id) { candidate ->
                     TrackMatcher.isMatch(track.title, candidate.title, track.artist, candidate.artist) &&
                         fitsLength(candidate.durationSeconds, candidate.artist) && accept(candidate)
                 }?.let { return it }

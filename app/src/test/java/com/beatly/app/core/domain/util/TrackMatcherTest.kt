@@ -72,6 +72,19 @@ class TrackMatcherDecorationTest {
         assertTrue(TrackMatcher.isMatch("Efecto", "Bad Bunny - Efecto (360° Visualizer) | Un Verano Sin Ti", "Bad Bunny", "Bad Bunny"))
     }
 
+    @Test fun aCollaboratorCreditMatchesThePrimaryArtistsOfficialRelease() {
+        assertTrue(TrackMatcher.isMatch(
+            "París", "Morat - París (Video oficial)", "Morat & Duki", "Morat - Topic",
+        ))
+        assertTrue(TrackMatcher.acceptsDuration(182, 212, "Morat & Duki", "Morat - Topic"))
+        assertFalse(TrackMatcher.isMatch(
+            "París", "París", "Morat & Duki", "Sebastián Yatra & Gus",
+        ))
+        assertFalse(TrackMatcher.isMatch(
+            "París", "Morat - París en vivo", "Morat & Duki", "Morat",
+        ))
+    }
+
     @Test fun decorationCleanupStillRejectsOtherRecordings() {
         assertFalse(TrackMatcher.isMatch("Despacito", "Despacito (Remix) (feat. Justin Bieber)", "Luis Fonsi", "Luis Fonsi"))
         assertFalse(TrackMatcher.isMatch("Hello", "Adele - Hello | En Vivo", "Adele", "Adele"))

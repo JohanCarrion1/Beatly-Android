@@ -15,7 +15,8 @@ object TrackMatcher {
         val asked = rawTokens("$wantedTitle $wantedArtist").toSet()
         val offered = rawTokens("$candidateTitle $candidateArtist")
         if (offered.any { it in IMITATION_WORDS && it !in asked }) return false
-        val recordingTitle = recordingTitle(wantedTitle, candidateTitle, wantedArtist)
+        val titleCredit = if (isOfficialUpload(wantedArtist, candidateArtist)) primaryArtist(wantedArtist) else wantedArtist
+        val recordingTitle = recordingTitle(wantedTitle, candidateTitle, titleCredit)
         // "Song | En vivo" keeps its marker even though the suffix is not part of the name.
         val suffixVersions = versions(candidateTitle.substringAfter(" | ", ""))
         if (versions(wantedTitle) != versions(recordingTitle) + suffixVersions) return false
@@ -32,7 +33,8 @@ object TrackMatcher {
         candidateArtist: String = "",
     ): Double {
         if (!isMatch(wantedTitle, candidateTitle, wantedArtist, candidateArtist)) return 0.0
-        val recording = recordingTitle(wantedTitle, candidateTitle, wantedArtist)
+        val titleCredit = if (isOfficialUpload(wantedArtist, candidateArtist)) primaryArtist(wantedArtist) else wantedArtist
+        val recording = recordingTitle(wantedTitle, candidateTitle, titleCredit)
         return titleScore(canonicalTitle(wantedTitle), canonicalTitle(recording)) * 0.6 +
             artistScore(wantedTitle, wantedArtist, candidateTitle, candidateArtist) * 0.4
     }
@@ -55,13 +57,18 @@ object TrackMatcher {
         return text.trim().ifBlank { title }
     }
 
+    fun primaryArtist(credit: String): String = credit.split(PRIMARY_CREDIT, limit = 2).first().trim()
+
     /** True when [uploader] is the artist's own channel ("Artist", "Artist - Topic", "ArtistVEVO"). */
     fun isOfficialUpload(wantedArtist: String, uploader: String): Boolean {
         val wanted = compact(wantedArtist)
         if (wanted.isEmpty()) return false
         val channel = compact(uploader)
-        return channel == wanted || channel == wanted + "music" || channel == wanted + "official" ||
-            channel == wanted + "oficial"
+        fun matches(artist: String) = artist.isNotEmpty() && (
+            channel == artist || channel == artist + "music" ||
+                channel == artist + "official" || channel == artist + "oficial"
+            )
+        return matches(wanted) || matches(compact(primaryArtist(wantedArtist)))
     }
 
     /**
@@ -141,9 +148,8 @@ object TrackMatcher {
             tokenContainment(wanted, withoutArtist(title, wantedTitle)),
         )
         if (credited >= ARTIST_OK) return credited
-        // "A, B" or "A feat. B" is usually published on the channel of A alone.
-        val primary = wanted.split(PRIMARY_CREDIT).first()
-        return if (primary != wanted && isOfficialUpload(primary, artist)) 1.0 else credited
+        // A collaboration can be published on the primary artist's channel.
+        return if (isOfficialUpload(wanted, artist)) 1.0 else credited
     }
 
     private fun withoutArtist(title: String, artist: String): String {
@@ -217,7 +223,7 @@ object TrackMatcher {
     private const val OFFICIAL_TOLERANCE_SECONDS = 75
     private const val BACKUP_TOLERANCE_SECONDS = 90
     private const val MIN_FULL_SONG_SECONDS = 60
-    private val PRIMARY_CREDIT = Regex("\\s*(?:,|;|\\s(?:feat\\.?|ft\\.?|featuring)\\s)\\s*", RegexOption.IGNORE_CASE)
+    private val PRIMARY_CREDIT = Regex("\\s*(?:,|;|\\s&\\s|\\s(?:feat\\.?|ft\\.?|featuring)\\s)\\s*", RegexOption.IGNORE_CASE)
     // Android's regex engine needs closing brackets escaped as well.
     private val BRACKETS = Regex("[\\(\\[\\{]([^\\(\\)\\[\\]\\{\\}]*)[\\)\\]\\}]")
     private val TRAILING_FEAT = Regex("\\s(?:feat\\.?|ft\\.|featuring)\\s[^\\(\\[\\-]*", RegexOption.IGNORE_CASE)
