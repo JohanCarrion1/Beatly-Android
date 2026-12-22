@@ -5,25 +5,44 @@ import com.beatly.app.core.domain.model.TrackSource
 import java.text.Normalizer
 import java.util.Locale
 
-/**
- * Orders search results by how well they answer what was typed: the exact song first, then
- * "artist + song" combinations, then looser matches. Results that share no word with the query
- * (the catalogue loves to return "Una Noche..." for "Un año") are dropped when better ones exist.
- */
+/** Ranks songs by their title and credits, then by catalogue quality and popularity. */
 object SearchRanker {
 
     fun rank(query: String, tracks: List<Track>): List<Track> {
         val q = tokens(query)
         if (q.isEmpty() || tracks.isEmpty()) return tracks
-        val significant = q.filter { it !in STOP }.ifEmpty { q }
+        val significant = significantWords(q)
         val queryKey = q.joinToString("")
-        val scored = tracks.mapIndexed { index, track ->
-            Scored(track, index, score(track, q, significant, queryKey, query), coverage(track, significant))
-        }
-        val strong = scored.count { it.coverage >= MIN_COVERAGE }
-        val kept = if (strong >= MIN_KEEP) scored.filter { it.coverage >= MIN_COVERAGE } else scored
-        return kept.sortedWith(compareByDescending<Scored> { it.score }.thenBy { it.index }).map { it.track }
+        return relevant(query, tracks) { "${TrackMatcher.canonicalTitle(it.title)} ${it.artist}" }
+            .map { it to score(it, q, significant, queryKey, query) }
+            .sortedByDescending { it.second }
+            .map { it.first }
     }
+
+    /** Require evidence for each typed word. Use spelling tolerance when no literal matches exist. */
+    fun <T> relevant(query: String, results: List<T>, description: (T) -> String): List<T> {
+        val words = significantWords(tokens(query))
+        if (words.isEmpty()) return results
+        val evidence = results.mapNotNull { result ->
+            val pool = tokens(description(result))
+            val matches = words.mapIndexed { i, word -> match(word, pool, prefix = i == words.lastIndex) }
+            if (matches.any { it == 0.0 }) null else result to matches.all { it >= 0.8 }
+        }
+        val literal = evidence.filter { it.second }
+        return literal.ifEmpty { evidence }.map { it.first }
+    }
+
+    fun isExactSong(query: String, track: Track): Boolean {
+        val title = tokens(TrackMatcher.canonicalTitle(track.title))
+        if (title.isEmpty()) return false
+        if (title == tokens(query)) return true
+        // Video results often include the performer in the title.
+        return track.source == TrackSource.INVIDIOUS && ArtistFilter.possibleNames(track).any { name ->
+            TrackMatcher.isMatch(query, track.title, name, track.artist)
+        }
+    }
+
+    private fun significantWords(words: List<String>) = words.filter { it !in STOP }.ifEmpty { words }
 
     /**
      * Uploads of a song the catalogue already has ("Someone I Used to know - Morat ft. James TW" by a
@@ -52,8 +71,6 @@ object SearchRanker {
             }
         }
     }
-
-    private data class Scored(val track: Track, val index: Int, val score: Double, val coverage: Double)
 
     private fun score(track: Track, q: List<String>, significant: List<String>, queryKey: String, raw: String): Double {
         val canonical = TrackMatcher.canonicalTitle(track.title)
@@ -138,6 +155,4 @@ object SearchRanker {
         "hd", "hq", "4k", "mv", "topic", "vevo", "ft", "feat", "featuring", "with", "con", "ingles", "espanol",
     )
     private val STOP = setOf("de", "la", "el", "los", "las", "y", "en", "a", "the", "of", "and", "un", "una", "me", "mi", "tu", "te", "que")
-    private const val MIN_COVERAGE = 0.5
-    private const val MIN_KEEP = 4
 }

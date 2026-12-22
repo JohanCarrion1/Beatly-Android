@@ -5,10 +5,10 @@ https://github.com/N-Zik-Group/N-Zik
 Source revision: 592be7e48a958024a70a8f151b9c2782eedd9816
 License: GPL-3.0
 
-MetrolistExtractor, by Metrolist Group and NewPipe contributors
-https://github.com/MetrolistGroup/MetrolistExtractor/tree/f0a00f5
+NewPipe Extractor 0.27.1, by TeamNewPipe and contributors
+https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.1
 License: GPL-3.0
-Beatly uses the extractor dependency also used by N-Zik.
+
 The AudioQuality and DownloadNetworkPolicy implementations adapt N-Zik's
 AudioQualityFormat and NetworkQualityHelper to Beatly. The NzikPlaylistCsv
 reader adapts the YouTube-track CSV format from ImportSongsFromCSV.

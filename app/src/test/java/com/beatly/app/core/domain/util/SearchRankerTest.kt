@@ -61,9 +61,25 @@ class SearchRankerTest {
         assertEquals("Under Pressure", SearchRanker.rank("under pres", results).first().title)
     }
 
-    @Test fun fewResultsAreKeptEvenWhenLoose() {
-        val results = listOf(t("Algo Distinto", "Alguien"), t("Otra Cosa", "Alguien"))
-        assertEquals(2, SearchRanker.rank("palabra rara", results).size)
+    @Test fun unrelatedResultsAreRejectedEvenWhenThereAreOnlyAFew() {
+        val results = listOf(t("Meant to Burn", "Alguien"), t("Meant to Fly", "Alguien"))
+        assertTrue(SearchRanker.rank("meant to be", results).isEmpty())
+    }
+
+    @Test fun theSongMeantToBeTakesPrecedenceOverAnArtistWithTheSameName() {
+        val artist = Artist("250", "Meant to Be", null, 250, 1)
+        val song = t("Meant to Be (feat. Florida Georgia Line)", "Bebe Rexha")
+        assertNull(ArtistFilter.artistForQuery("meant to be", listOf(artist), listOf(song)))
+        assertNull(ArtistFilter.artistForQuery("meant to be", listOf(artist), emptyList()))
+        assertEquals(listOf(song), SearchRanker.rank("meant to be", listOf(t("Meant to Fly", "Otra banda"), song)))
+        assertEquals("250", ArtistFilter.artistForQuery("canciones de Meant to Be", listOf(artist), emptyList())?.id)
+    }
+
+    @Test fun anArtistAndTitleQueryRequiresBothParts() {
+        val wanted = t("París", "Morat & Duki")
+        val wrongArtist = t("París", "Sebastián Yatra")
+        val wrongTitle = t("Salir Con Vida", "Morat")
+        assertEquals(listOf(wanted), SearchRanker.rank("morat parís", listOf(wrongArtist, wanted, wrongTitle)))
     }
 
     @Test fun junkIsRecognisedOnlyWhenNotRequested() {
@@ -78,7 +94,8 @@ class SearchRankerTest {
         val songs = listOf(t("Un Año", "Sebastian Yatra"), t("Un Año", "Reik"), t("Un Año Más", "Carlos Rivera"))
         assertNull(ArtistFilter.artistForQuery("un año", listOf(artist), songs))
         val star = Artist("8", "Un Año", null, 5_000_000, 1)
-        assertEquals("8", ArtistFilter.artistForQuery("un año", listOf(star), songs)?.id)
+        assertNull(ArtistFilter.artistForQuery("un año", listOf(star), songs))
+        assertEquals("8", ArtistFilter.artistForQuery("canciones de un año", listOf(star), songs)?.id)
     }
 
     @Test fun typingTheStartOfASongIsNotAnArtistSearch() {

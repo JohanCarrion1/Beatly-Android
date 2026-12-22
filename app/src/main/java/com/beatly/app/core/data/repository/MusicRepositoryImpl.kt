@@ -168,7 +168,9 @@ class MusicRepositoryImpl(
         }
         val query = track.artist + " " + TrackMatcher.canonicalTitle(track.title)
         val search = buildList<suspend () -> Track?> {
-            newPipe?.let { source -> add { source.resolveFullAudio(track, resolveVideo = resolveVideo, accept = verify) } }
+            newPipe?.let { source ->
+                add { source.resolveFullAudio(track, preferLowBitrate = preferLowBitrate, accept = verify) }
+            }
             jiosaavn?.let { source -> add { source.resolveFullAudio(track, verify) } }
             piped?.let { source -> add { source.resolveFullAudio(track, resolveVideo, verify) } }
             invidious?.let { source -> add { source.resolveFullAudio(track, resolveVideo, verify) } }

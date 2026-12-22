@@ -11,6 +11,12 @@ enum class DownloadType {
     LOCAL,
 }
 
+enum class AutomaticDownload(val type: DownloadType?, val label: String) {
+    OFF(null, "Desactivada"),
+    INTERNAL(DownloadType.INTERNAL, "En Beatly"),
+    LOCAL(DownloadType.LOCAL, "MP3 en Música"),
+}
+
 data class Download(
     val trackId: String,
     val type: DownloadType,

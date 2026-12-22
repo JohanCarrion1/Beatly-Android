@@ -204,30 +204,37 @@ class SearchViewModel(
                 val albums = async { networkResult { catalogRepository.searchAlbums(query, 1) }.orEmpty() }
                 val playlists = async { networkResult { catalogRepository.searchPlaylists(query, 1) }.orEmpty() }
 
-                val foundArtists = artists.await()
                 val catalogTracks = catalog.await()
-                val hero = ArtistFilter.artistForQuery(query, foundArtists, catalogTracks)
-                if (hero != null) {
-                    showArtist(query, hero, foundArtists, catalogTracks, albums.await(), playlists.await()) {
-                        sources.await()
+                val earlySongs = rankSongs(query, catalogTracks)
+                if (earlySongs.isNotEmpty()) {
+                    _uiState.update { state ->
+                        if (state.query != query) return@update state
+                        state.copy(tracks = earlySongs, isLoading = false, isLoadingMore = true)
                     }
-                    sources.cancel()
+                }
+                val foundArtists = artists.await()
+                val results = sources.await()
+                val merged = rankSongs(query, catalogTracks + results)
+                val foundAlbums = albums.await()
+                val foundPlaylists = SearchRanker.relevant(query, playlists.await(), CatalogPlaylist::title)
+                // Song results from every provider count before an artist can take over the page.
+                val hero = ArtistFilter.artistForQuery(query, foundArtists, merged)
+                if (hero != null) {
+                    showArtist(query, hero, foundArtists, catalogTracks, foundAlbums, foundPlaylists, results)
                 } else {
-                    val results = sources.await()
-                    val merged = SearchRanker.rank(query, SearchRanker.dropShadowedUploads((catalogTracks + results).distinctSongs()))
-                    // Artists unknown to the catalogue: if several songs are credited to exactly
-                    // what was typed, show only those.
                     val wanted = ArtistFilter.key(query)
                     val byName = merged.filter { ArtistFilter.key(it.artist.removeSuffix(" - Topic")) == wanted }
                     val onlyArtist = byName.size >= MIN_NAME_MATCHES &&
-                        merged.none { ArtistFilter.key(it.title) == wanted }
-                    _uiState.update {
-                        it.copy(
+                        merged.none { SearchRanker.isExactSong(query, it) }
+                    _uiState.update { state ->
+                        if (state.query != query) return@update state
+                        state.copy(
                             isLoading = false,
+                            isLoadingMore = false,
                             tracks = if (onlyArtist) byName else merged,
-                            artists = foundArtists,
-                            albums = albums.await(),
-                            playlists = playlists.await(),
+                            artists = SearchRanker.relevant(query, foundArtists, Artist::name),
+                            albums = SearchRanker.relevant(query, foundAlbums) { "${it.title} ${it.artistName.orEmpty()}" },
+                            playlists = foundPlaylists,
                             page = 1,
                             endReached = onlyArtist || results.isEmpty(),
                         )
@@ -259,12 +266,13 @@ class SearchViewModel(
         catalogTracks: List<Track>,
         albums: List<Album>,
         playlists: List<CatalogPlaylist>,
-        otherSources: suspend () -> List<Track>,
+        otherSources: List<Track>,
     ) {
         val top = networkResult { catalogRepository.artistTopTracks(hero.id) }.orEmpty()
         val first = (top + ArtistFilter.songsOf(hero, catalogTracks))
             .distinctBy { TrackMatcher.dedupeKey(it.title, "") }
         _uiState.update {
+            if (it.query != query) return@update it
             it.copy(
                 isLoading = false,
                 // Blocks pagination while the discography is on its way.
@@ -282,7 +290,7 @@ class SearchViewModel(
         val everything = networkResult { catalogRepository.artistSongs(hero.id) }.orEmpty()
         var songs = (first + everything).distinctBy { TrackMatcher.dedupeKey(it.title, "") }
         if (songs.isEmpty()) {
-            songs = otherSources().filter { ArtistFilter.belongsTo(it, hero.name) }.distinctSongs()
+            songs = otherSources.filter { ArtistFilter.belongsTo(it, hero.name) }.distinctSongs()
         }
         if (_uiState.value.query != query) return
         _uiState.update { it.copy(isLoadingMore = false, tracks = songs, heroSongs = songs) }
@@ -293,16 +301,19 @@ class SearchViewModel(
         val results = networkResult { musicRepository.search(query, page) }.orEmpty()
         _uiState.update { state ->
             if (state.query != query) return@update state
-            val fresh = SearchRanker.rank(query, results.filter { r -> state.tracks.none { it.id == r.id } })
-            val merged = (state.tracks + fresh).distinctSongs()
+            val oldIds = state.tracks.mapTo(HashSet()) { it.id }
+            val merged = rankSongs(query, state.tracks + results)
             state.copy(
                 isLoadingMore = false,
                 tracks = merged,
                 page = page,
-                endReached = merged.size == state.tracks.size,
+                endReached = merged.none { it.id !in oldIds },
             )
         }
     }
+
+    private fun rankSongs(query: String, tracks: List<Track>): List<Track> =
+        SearchRanker.dropShadowedUploads(SearchRanker.rank(query, tracks)).distinctSongs()
 
     /** The same song coming from two sources counts once; list keys must also stay unique. */
     private fun List<Track>.distinctSongs(): List<Track> =

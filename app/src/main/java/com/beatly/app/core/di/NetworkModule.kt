@@ -216,7 +216,7 @@ val networkModule = module {
                 }
             },
             memory = com.beatly.app.core.data.repository.StreamMemory(
-                java.io.File(androidContext().noBackupFilesDir, "stream-memory.tsv"),
+                java.io.File(androidContext().noBackupFilesDir, "stream-memory-newpipe.tsv"),
             ),
         )
     }

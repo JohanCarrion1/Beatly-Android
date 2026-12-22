@@ -31,8 +31,7 @@ import kotlinx.coroutines.sync.withPermit
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Primary YouTube back-end based on [MetrolistExtractor](https://github.com/MetrolistGroup/MetrolistExtractor),
- * the NewPipe fork used by N-Zik.
+ * Primary YouTube back-end based on [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor).
  *
  * Unlike Invidious/Piped (which call a third-party server), this runs the whole extraction **on the
  * device**, which is exactly what makes it work from a residential IP where the YouTube front-ends
@@ -269,16 +268,8 @@ class NewPipeSource : SearchSource, SongRadioSource {
 
     private fun fetchItems(query: String, musicOnly: Boolean): List<StreamInfoItem> {
         val service = ServiceList.YouTube
-        val factory = service.searchQHFactory
-        val handler = synchronized(factory) {
-            val filters = if (musicOnly) {
-                factory.availableContentFilter.filterGroups.asSequence()
-                    .flatMap { it.filterItems.asSequence() }
-                    .firstOrNull { it.name == MUSIC_FILTER }
-                    ?.let(::listOf).orEmpty()
-            } else emptyList()
-            factory.fromQuery(query.trim(), filters, emptyList())
-        }
+        val filters = if (musicOnly) listOf(MUSIC_FILTER) else emptyList()
+        val handler = service.searchQHFactory.fromQuery(query.trim(), filters, "")
         val extractor = service.getSearchExtractor(handler)
         extractor.fetchPage()
         return extractor.initialPage.items
@@ -341,7 +332,8 @@ class NewPipeSource : SearchSource, SongRadioSource {
     private fun StreamInfo.bestThumbnail(): String? =
         thumbnails.maxByOrNull { it.height }?.url
 
-    private fun StreamInfoItem.bestThumbnail(): String? = thumbnailUrl?.takeIf { it.isNotBlank() }
+    private fun StreamInfoItem.bestThumbnail(): String? =
+        thumbnails.maxByOrNull { it.height }?.url
 
     private fun thumbnail(videoId: String): String = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 

@@ -212,7 +212,7 @@ dependencies {
     // this project needs source extraction to keep pace with frequent upstream player changes.
     // The library bundles its own deps; do NOT pin org.mozilla:rhino manually. Requires
     // desugar_jdk_libs_nio below for Android versions below API 33.
-    implementation("com.github.MetrolistGroup.MetrolistExtractor:extractor:f0a00f5")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:0.27.1")
 
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.analytics)

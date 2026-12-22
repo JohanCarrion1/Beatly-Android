@@ -1,7 +1,7 @@
 # Versiones y actualizaciones de Beatly
 
-La versión actual es **1.1.36** (código Android **37**). Mantiene el paquete
-`com.beatly.app` y la firma de compatibilidad de **1.1.35**.
+La versión actual es **1.1.37** (código Android **38**). Mantiene el paquete
+`com.beatly.app` y la firma de compatibilidad de **1.1.36**.
 `version.properties` es la fuente de versión para Gradle y Actions.
 
 Para preparar cada versión siguiente:
@@ -12,6 +12,12 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.37
+
+- Restablece NewPipe Extractor 0.27.1, el extractor de la 1.1.32.
+- Da prioridad a la canción cuando su título coincide con el nombre de un artista y filtra resultados ajenos a la consulta.
+- Guarda automáticamente las canciones con audio completo en caché. En Ajustes puedes elegir Beatly, exportación MP3 con portada si está disponible o desactivar el guardado.
 
 ## 1.1.36
 

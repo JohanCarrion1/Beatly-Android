@@ -3,6 +3,7 @@ package com.beatly.app.core.player
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.SystemClock
+import com.beatly.app.core.data.download.DownloadManager
 import com.beatly.app.core.data.download.TrackCovers
 import com.beatly.app.core.data.preferences.RecentTrack
 import android.os.Bundle
@@ -37,6 +38,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -52,6 +54,7 @@ class PlaybackService : MediaSessionService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audioCache: AudioCache by inject()
     private val recovery: PlaybackRecovery by inject()
+    private val downloads: DownloadManager by inject()
     private val trackCovers: TrackCovers by inject()
     private var coverJob: Job? = null
     private val resolvedUrls get() = audioCache.resolvedUrls
@@ -138,36 +141,16 @@ class PlaybackService : MediaSessionService() {
                 failedUrls.clear()
                 cacheJob?.cancel()
                 cacheJob = null
+                if (player.isPlaying) cacheCurrentTrack(player)
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!isPlaying) {
+                if (isPlaying) {
+                    if (coverJob?.isActive != true) updateArtwork(player)
+                    cacheCurrentTrack(player)
+                } else {
                     cacheJob?.cancel()
-                    return
-                }
-                if (coverJob?.isActive != true) updateArtwork(player)
-                val track = currentTrack(player) ?: return
-                if (!track.localUri.isNullOrBlank() || cacheJob?.isActive == true || audioCache.isCached(track.id)) return
-                cacheJob = scope.launch {
-                    val network = getSystemService(android.net.ConnectivityManager::class.java)
-                    // Metered connections only load what the player needs. On faster connections,
-                    // wait until playback has a useful buffer before filling the remaining cache.
-                    while (player.isPlaying && network?.isActiveNetworkMetered == false) {
-                        val remaining = (player.duration - player.currentPosition).coerceAtLeast(0L)
-                        val buffered = player.bufferedPosition - player.currentPosition
-                        if (remaining > 0L && buffered >= minOf(remaining, 15_000L)) break
-                        delay(1_000)
-                    }
-                    if (!player.isPlaying || network?.isActiveNetworkMetered != false || audioCache.isCached(track.id)) {
-                        return@launch
-                    }
-                    try {
-                        audioCache.prefetch(track)
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        android.util.Log.d("BeatlyCache", "Audio parcial conservado: ${error.message}")
-                    }
+                    cacheJob = null
                 }
             }
 
@@ -256,6 +239,40 @@ class PlaybackService : MediaSessionService() {
             likes.observeLikedIds().collect { ids ->
                 likedIds = ids
                 refreshNotificationButtons()
+            }
+        }
+    }
+
+    private fun cacheCurrentTrack(player: Player) {
+        val track = currentTrack(player) ?: return
+        if (cacheJob?.isActive == true) return
+        cacheJob = scope.launch {
+            val mode = preferences.automaticDownload.first()
+            val network = getSystemService(android.net.ConnectivityManager::class.java)
+            var prefetched = false
+            while (player.isPlaying && player.currentMediaItem?.mediaId == track.id) {
+                if (audioCache.isCached(track.id) || !track.localUri.isNullOrBlank()) {
+                    mode.type?.let { downloads.saveFromPlayback(track, it) }
+                    return@launch
+                }
+
+                // Use the playback buffer on metered connections, and prefetch only when
+                // there's enough buffered audio and the connection is unmetered.
+                val unmetered = network?.isActiveNetworkMetered == false
+                if ((!unmetered || prefetched) && mode.type == null) return@launch
+                val remaining = (player.duration - player.currentPosition).coerceAtLeast(0L)
+                val buffered = player.bufferedPosition - player.currentPosition
+                if (unmetered && !prefetched && remaining > 0L && buffered >= minOf(remaining, 15_000L)) {
+                    prefetched = true
+                    try {
+                        audioCache.prefetch(track)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        android.util.Log.d("BeatlyCache", "Audio parcial conservado: ${error.message}")
+                    }
+                }
+                delay(1_000)
             }
         }
     }

@@ -93,6 +93,7 @@ object ArtistFilter {
      * title, "artist + song"...).
      */
     fun artistForQuery(query: String, artists: List<Artist>, tracks: List<Track>): Artist? {
+        if (tracks.any { SearchRanker.isExactSong(query, it) }) return null
         val words = query.trim().split(' ').filter { it.isNotBlank() }
         val withoutFiller = words.filter { key(it) !in FILLER_WORDS }.joinToString(" ")
         for (candidate in listOf(query, withoutFiller).distinct()) {
@@ -100,19 +101,8 @@ object ArtistFilter {
             if (wanted.isEmpty()) continue
             val exact = artists.filter { key(it.name) == wanted }.maxByOrNull { it.fanCount }
             if (exact != null) {
-                // An artist that shares its name with a song is not what was searched when the
-                // catalogue knows that song by other performers (the smaller the artist, the fewer
-                // songs it takes to prove it).
-                val songs = tracks.take(SONG_EVIDENCE_WINDOW).count {
-                    key(TrackMatcher.canonicalTitle(it.title)) == wanted && key(it.artist) != wanted
-                }
-                val isSongTitle = when {
-                    songs == 0 -> false
-                    exact.fanCount < SMALL_ARTIST_FANS -> true
-                    songs >= 3 -> exact.fanCount < BIG_ARTIST_FANS
-                    else -> exact.fanCount < MID_ARTIST_FANS
-                }
-                return if (isSongTitle) null else exact
+                if (candidate == query && exact.fanCount < SMALL_ARTIST_FANS) return null
+                return exact
             }
         }
         // Still typing the name: "corazon serr" -> "Corazón Serrano".
@@ -159,8 +149,6 @@ object ArtistFilter {
         "todas", "las", "sus", "artista",
     )
     private const val SMALL_ARTIST_FANS = 1_000L
-    private const val MID_ARTIST_FANS = 150_000L
-    private const val BIG_ARTIST_FANS = 1_500_000L
     private const val SONG_EVIDENCE_WINDOW = 8
     private const val PREFIX_FANS = 10_000L
     private const val MIN_PREFIX = 4

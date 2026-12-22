@@ -1,5 +1,10 @@
 package com.beatly.app.feature.settings.presentation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.beatly.app.core.designsystem.Dimens
@@ -43,6 +50,7 @@ import com.beatly.app.core.designsystem.component.BeatlyTextField
 import com.beatly.app.core.designsystem.component.BeatlyTopBar
 import com.beatly.app.core.designsystem.component.SectionHeader
 import com.beatly.app.core.domain.model.AudioQuality
+import com.beatly.app.core.domain.model.AutomaticDownload
 import com.beatly.app.core.domain.model.TrackSource
 import org.koin.androidx.compose.koinViewModel
 
@@ -58,6 +66,11 @@ fun SettingsScreen(
     val invidiousInstances by viewModel.invidiousInstances.collectAsStateWithLifecycle()
     val jamendoClientId by viewModel.jamendoClientId.collectAsStateWithLifecycle()
     val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
+    val automaticDownload by viewModel.automaticDownload.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val requestMusicStorage = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.setAutomaticDownload(AutomaticDownload.LOCAL)
+    }
     val downloadQuality by viewModel.downloadQuality.collectAsStateWithLifecycle()
 
     val sources = remember {
@@ -136,6 +149,28 @@ fun SettingsScreen(
         }
 
         Column(modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm)) {
+            Text("Descarga automática al escuchar", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "Guarda las canciones cuando el audio completo está en caché.",
+                style = MaterialTheme.typography.bodySmall,
+                color = OnSurfaceVariant,
+            )
+            AutomaticDownload.entries.forEach { mode ->
+                FilterChip(
+                    selected = automaticDownload == mode,
+                    onClick = {
+                        if (mode == AutomaticDownload.LOCAL && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            requestMusicStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        } else {
+                            viewModel.setAutomaticDownload(mode)
+                        }
+                    },
+                    label = { Text(mode.label) },
+                )
+            }
+            Spacer(Modifier.height(Dimens.SpaceSm))
             Text("Calidad al descargar de YouTube", style = MaterialTheme.typography.bodyLarge)
             Text(
                 "Automática ahorra datos en conexiones medidas. Beatly reutiliza audio completo si ya está en caché.",

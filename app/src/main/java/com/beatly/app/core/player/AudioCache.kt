@@ -124,6 +124,7 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
         track: Track,
         destination: File,
         skipCache: Boolean = false,
+        onlyCached: Boolean = false,
         progress: (Float?) -> Unit = {},
     ) = withContext(Dispatchers.IO) {
         destination.parentFile?.mkdirs()
@@ -140,7 +141,10 @@ class AudioCache(context: Context, private val repository: MusicRepository) {
                     currentCoroutineContext().ensureActive()
                 }
             }
-            if (!copiedCache) copy(downloadUpstream.createDataSource(), sourceSpec(track), temp, progress)
+            if (!copiedCache) {
+                if (onlyCached) throw IOException("El audio completo ya no está en caché")
+                copy(downloadUpstream.createDataSource(), sourceSpec(track), temp, progress)
+            }
             currentCoroutineContext().ensureActive()
             if (!temp.renameTo(destination)) {
                 temp.copyTo(destination, overwrite = true)

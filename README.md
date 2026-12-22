@@ -78,18 +78,17 @@ Completo por fases (0–10): setup, diseño, red/datos, reproducción, bibliotec
 ## Código fuente y licencia
 
 Beatly se distribuye bajo [GPLv3](LICENSE). La integración utiliza
-[MetrolistExtractor](https://github.com/MetrolistGroup/MetrolistExtractor/tree/f0a00f5),
-el extractor derivado de NewPipe que usa N-Zik. Los créditos se incluyen
+[NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.1). Los créditos se incluyen
 en el APK en `assets/licenses/`.
 
 Para obtener el código de una versión distribuida y el árbol completo de N-Zik:
 
 ```sh
-git clone --recurse-submodules --branch v1.1.36 https://github.com/JohanCarrion1/Beatly-Android.git
+git clone --recurse-submodules --branch v1.1.37 https://github.com/JohanCarrion1/Beatly-Android.git
 ```
 
 El submódulo `vendor/n-zik` fija el código fuente original de N-Zik. Beatly
 sigue compilándose con su proyecto Android. Esta versión integra el
-extractor Metrolist, búsqueda por enlaces de YouTube, importación de
+extractor NewPipe, búsqueda por enlaces de YouTube, importación de
 playlists públicas y CSV de N-Zik (canciones de YouTube),
 descargas por playlist dentro de la app y calidad de descarga configurable.

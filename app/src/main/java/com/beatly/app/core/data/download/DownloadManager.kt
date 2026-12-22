@@ -74,6 +74,14 @@ class DownloadManager internal constructor(
         enqueue(track, type)
     }
 
+    fun saveFromPlayback(track: Track, type: DownloadType) {
+        if (type == DownloadType.INTERNAL && track.id in completedIds.value) return
+        if (type == DownloadType.LOCAL && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            context.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
+        enqueue(track, type, automatic = true)
+    }
+
     fun downloadPlaylist(playlistId: Long, tracks: List<Track>) {
         val batch = scope.launch(start = CoroutineStart.LAZY) {
             try {
@@ -93,25 +101,40 @@ class DownloadManager internal constructor(
         batch.start()
     }
 
-    private fun enqueue(track: Track, type: DownloadType): Job {
+    private fun enqueue(track: Track, type: DownloadType, automatic: Boolean = false): Job {
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            report(track, DownloadPhase.PREPARING)
             try {
-                val message = withContext(Dispatchers.IO) { save(track, type) }
+                val previous = downloadRepository.observeDownload(track.id).first()
+                // A background save must not replace a manual export or reconvert an existing MP3.
+                if (automatic && previous != null &&
+                    (type == DownloadType.INTERNAL || previous.type == DownloadType.LOCAL)
+                ) return@launch
+
+                val progress: (DownloadPhase, Float?) -> Unit = { phase, fraction ->
+                    report(track, phase, fraction, notifyProgress = !automatic)
+                }
+                progress(DownloadPhase.PREPARING, null)
+                val message = withContext(Dispatchers.IO) { save(track, type, previous, automatic, progress) }
                 completedIds.update { it + track.id }
                 active.update { it - track.id }
-                notifications.finished(track, message)
-                notify(message)
+                if (!automatic) {
+                    notifications.finished(track, message)
+                    notify(message)
+                }
             } catch (cancelled: CancellationException) {
                 active.update { it - track.id }
-                notifications.cancel(track.id)
+                if (!automatic) notifications.cancel(track.id)
                 throw cancelled
             } catch (error: Exception) {
                 Log.e(TAG, "Fallo al descargar ${track.id}", error)
                 val message = error.message ?: "No se pudo descargar"
-                active.update { it + (track.id to TrackDownloadUi.Failed(message)) }
-                notifications.finished(track, message)
-                notify("No se pudo guardar «${track.title}». $message")
+                if (automatic) {
+                    active.update { it - track.id }
+                } else {
+                    active.update { it + (track.id to TrackDownloadUi.Failed(message)) }
+                    notifications.finished(track, message)
+                    notify("No se pudo guardar «${track.title}». $message")
+                }
             }
         }
         val existing = jobs.putIfAbsent(track.id, job)
@@ -160,8 +183,13 @@ class DownloadManager internal constructor(
      * Baja el audio con la misma caché persistente que la reproducción, consigue la portada y lo
      * guarda donde se pidió. Devuelve el aviso para el usuario.
      */
-    private suspend fun save(track: Track, type: DownloadType): String = coroutineScope {
-        val previous = downloadRepository.observeDownload(track.id).first()
+    private suspend fun save(
+        track: Track,
+        type: DownloadType,
+        previous: com.beatly.app.core.domain.model.Download?,
+        automatic: Boolean,
+        progress: (DownloadPhase, Float?) -> Unit,
+    ): String = coroutineScope {
         val parent = File(context.cacheDir, "beatly-dl").apply { mkdirs() }
         val work = java.nio.file.Files.createTempDirectory(parent.toPath(), "song-").toFile()
         try {
@@ -173,21 +201,23 @@ class DownloadManager internal constructor(
                 ?: previous?.localUri?.takeIf(String::isNotBlank)
                 ?: previous?.filePath
             if (!copyExisting(savedUri, audio)) {
-                saveAudio(track.copy(localUri = null), audio) { fraction ->
-                    report(track, DownloadPhase.TRANSFERRING, fraction)
-                }
+                val source = track.copy(localUri = null)
+                val transfer: (Float?) -> Unit = { progress(DownloadPhase.TRANSFERRING, it) }
+                if (automatic) audioCache.save(source, audio, onlyCached = true, progress = transfer)
+                else saveAudio(source, audio, transfer)
             }
             val format = formatOf(audio) ?: run {
+                if (automatic) throw IOException("Formato de audio en caché no compatible")
                 audio = File(work, "audio-alternative")
-                alternativeAudio(track.copy(localUri = null), audio) { report(track, DownloadPhase.TRANSFERRING, it) }
+                alternativeAudio(track.copy(localUri = null), audio) { progress(DownloadPhase.TRANSFERRING, it) }
                     ?: throw IOException("Esta fuente no permite guardar la canción")
             }
 
             var embeddedCover = false
             val path = if (type == DownloadType.LOCAL) {
-                val mp3 = convertToMp3(work, audio, track)
+                val mp3 = convertToMp3(work, audio, progress)
                 if (covers.uriFor(track.id) == null) {
-                    if (coverLookup?.isCompleted == false) report(track, DownloadPhase.COVER)
+                    if (coverLookup?.isCompleted == false) progress(DownloadPhase.COVER, null)
                     coverLookup?.await()
                     if (covers.uriFor(track.id) == null) {
                         // The downloaded file may contain artwork even when its URL is unavailable.
@@ -196,11 +226,12 @@ class DownloadManager internal constructor(
                 }
                 val cover = covers.read(track.id)
                 embeddedCover = cover != null
+                progress(DownloadPhase.SAVING, null)
                 val file = tagMp3(work, mp3, track, cover)
                 currentCoroutineContext().ensureActive()
                 publishToMusicLibrary(file, displayFileName(track, AudioFormat.MP3.extension), AudioFormat.MP3.mime, track)
             } else {
-                report(track, DownloadPhase.SAVING)
+                progress(DownloadPhase.SAVING, null)
                 val destination = File(File(context.filesDir, INTERNAL_DIR), "${work.name}.${format.extension}")
                 move(audio, destination)
                 Uri.fromFile(destination).toString()
@@ -267,17 +298,20 @@ class DownloadManager internal constructor(
         }
     }
 
-    private suspend fun convertToMp3(work: File, audio: File, track: Track): File {
+    private suspend fun convertToMp3(
+        work: File,
+        audio: File,
+        progress: (DownloadPhase, Float?) -> Unit,
+    ): File {
         val mp3 = if (AudioTagger.isMp3(audio)) audio else File(work, "converted.mp3").also {
-            report(track, DownloadPhase.CONVERTING)
-            Mp3Transcoder.convert(audio, it) { fraction -> report(track, DownloadPhase.CONVERTING, fraction) }
+            progress(DownloadPhase.CONVERTING, null)
+            Mp3Transcoder.convert(audio, it) { fraction -> progress(DownloadPhase.CONVERTING, fraction) }
         }
         if (!AudioTagger.isMp3(mp3)) throw IOException("La conversión no produjo un archivo MP3 válido")
         return mp3
     }
 
     private fun tagMp3(work: File, mp3: File, track: Track, cover: ByteArray?): File {
-        report(track, DownloadPhase.SAVING)
         val tagged = File(work, "tagged.mp3")
         if (!AudioTagger.tag(AudioFormat.MP3, mp3, tagged, AudioTags(track.title, track.artist, track.album, cover))) {
             throw IOException("No se pudo incrustar la portada")
@@ -416,11 +450,11 @@ class DownloadManager internal constructor(
         return result
     }
 
-    private fun report(track: Track, phase: DownloadPhase, fraction: Float? = null) {
+    private fun report(track: Track, phase: DownloadPhase, fraction: Float?, notifyProgress: Boolean) {
         val state = TrackDownloadUi.Downloading(phase, fraction?.let { (it * 100).toInt().coerceIn(0, 99) })
         if (active.value[track.id] == state) return
         active.update { it + (track.id to state) }
-        notifications.progress(track, state)
+        if (notifyProgress) notifications.progress(track, state)
     }
 
     private suspend fun saveAudio(track: Track, file: File, progress: (Float?) -> Unit) {

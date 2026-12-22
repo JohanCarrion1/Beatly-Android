@@ -55,6 +55,41 @@ class LocalMp3ExportTest {
         }
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
+    @Test fun automaticSaveRequiresCompleteCachedAudioAndDoesNotResolveAgain() = runBlocking {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val directory = java.nio.file.Files.createTempDirectory(instrumentation.targetContext.cacheDir.toPath(), "auto-save").toFile()
+        val context = object : ContextWrapper(instrumentation.targetContext) {
+            override fun getNoBackupFilesDir() = directory
+        }
+        val source = File(directory, "tone.m4a")
+        instrumentation.context.assets.open("export-test-tone.m4a").use { tone ->
+            source.outputStream().use { tone.copyTo(it) }
+        }
+        val track = Track("test:auto-save", "Canción", "Artista", "", TrackSource.AUDIUS)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val repository = object : MusicRepository {
+            override suspend fun search(query: String, page: Int) = emptyList<Track>()
+            override suspend fun resolvePlayable(track: Track, forceRefresh: Boolean, excludedAudioUrls: Set<String>): Track {
+                calls.incrementAndGet()
+                return track.copy(localUri = source.toUri().toString())
+            }
+        }
+        val cache = AudioCache(context, repository)
+        val target = File(directory, "saved.m4a")
+        val missing = runCatching { cache.save(track, target, onlyCached = true) }
+        assertTrue(missing.exceptionOrNull() is java.io.IOException)
+        assertEquals(0, calls.get())
+        assertTrue(!target.exists())
+
+        withTimeout(5_000) { cache.prefetch(track) }
+        assertTrue(cache.isCached(track.id))
+        val before = calls.get()
+        withTimeout(5_000) { cache.save(track, target, onlyCached = true) }
+        assertEquals(before, calls.get())
+        assertArrayEquals(source.readBytes(), target.readBytes())
+    }
+
     @Test fun androidDecodesAudioAndReadsTheCoverBackFromTheExport() = runBlocking {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val directory = instrumentation.targetContext.cacheDir

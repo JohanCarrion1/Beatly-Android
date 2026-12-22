@@ -183,7 +183,7 @@ fun SearchScreen(
 
                     // The searched artist heads the page and his songs come first.
                     val hero = uiState.heroArtist
-                    if (hero != null && (shows(FILTER_SONGS) || shows(FILTER_ARTISTS))) {
+                    if (hero != null && shows(FILTER_ARTISTS)) {
                         item(key = "hero-artist") {
                             ArtistHeroCard(
                                 artist = hero,
@@ -195,6 +195,15 @@ fun SearchScreen(
                     }
 
                     if (shows(FILTER_SONGS)) {
+                        if (uiState.visibleTracks.isEmpty() && !uiState.isLoadingMore) {
+                            item(key = "no-matching-songs") {
+                                EmptyState(
+                                    icon = Icons.Outlined.SearchOff,
+                                    title = "Sin canciones",
+                                    subtitle = "No encontramos canciones para «${uiState.query}».",
+                                )
+                            }
+                        }
                         if (uiState.visibleTracks.isNotEmpty()) {
                             item(key = "tracks-header") {
                                 SectionHeader(
