@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.beatly.app.core.data.download.DownloadManager
 import com.beatly.app.core.data.download.TrackDownloadUi
+import com.beatly.app.core.data.preferences.UserPreferences
 import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.LikeRepository
@@ -25,10 +26,13 @@ class PlayerViewModel(
     private val likeRepository: LikeRepository,
     private val sleepTimer: SleepTimer,
     private val recommendations: RecommendationEngine,
+    userPreferences: UserPreferences,
 ) : ViewModel() {
 
     val state: StateFlow<PlayerUiState> = playerConnection.state
     val sleepTimerState = sleepTimer.state
+    val artworkColorsEnabled = userPreferences.artworkColorsEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
     val downloads: StateFlow<Map<String, TrackDownloadUi>> = downloadManager.states
 

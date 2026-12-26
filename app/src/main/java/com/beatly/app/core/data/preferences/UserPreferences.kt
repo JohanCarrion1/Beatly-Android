@@ -43,6 +43,24 @@ class UserPreferences(
     /** Keep playing similar music when the queue runs out. */
     val autoplayEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_AUTOPLAY] ?: true }
 
+    val skipSilenceEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_SKIP_SILENCE] ?: false }
+
+    val prefetchEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_PREFETCH] ?: true }
+
+    val artworkColorsEnabled: Flow<Boolean> = dataStore.data.map { it[KEY_ARTWORK_COLORS] ?: true }
+
+    suspend fun setSkipSilence(enabled: Boolean) {
+        dataStore.edit { it[KEY_SKIP_SILENCE] = enabled }
+    }
+
+    suspend fun setPrefetchEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_PREFETCH] = enabled }
+    }
+
+    suspend fun setArtworkColorsEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_ARTWORK_COLORS] = enabled }
+    }
+
     val automaticDownload: Flow<AutomaticDownload> = dataStore.data.map { prefs ->
         AutomaticDownload.entries.firstOrNull { it.name == prefs[KEY_AUTOMATIC_DOWNLOAD] }
             ?: AutomaticDownload.INTERNAL
@@ -247,6 +265,9 @@ class UserPreferences(
         val KEY_AUTOMATIC_DOWNLOAD = stringPreferencesKey("automatic_download")
         val KEY_DOWNLOAD_QUALITY = stringPreferencesKey("download_quality")
         val KEY_AUTOPLAY = booleanPreferencesKey("player_autoplay")
+        val KEY_SKIP_SILENCE = booleanPreferencesKey("player_skip_silence")
+        val KEY_PREFETCH = booleanPreferencesKey("player_prefetch_unmetered")
+        val KEY_ARTWORK_COLORS = booleanPreferencesKey("player_artwork_colors")
         val KEY_TASTE = stringPreferencesKey("taste_profile")
         val KEY_RECENT = stringPreferencesKey("player_recent")
         val KEY_LISTENING_HISTORY = stringPreferencesKey("listening_history")

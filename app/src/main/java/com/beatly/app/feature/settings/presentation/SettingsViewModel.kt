@@ -41,6 +41,27 @@ class SettingsViewModel(
     val autoplay: StateFlow<Boolean> = userPreferences.autoplayEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
+    val skipSilence = userPreferences.skipSilenceEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
+
+    val prefetchEnabled = userPreferences.prefetchEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
+    val artworkColorsEnabled = userPreferences.artworkColorsEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
+    fun setSkipSilence(enabled: Boolean) {
+        viewModelScope.launch { userPreferences.setSkipSilence(enabled) }
+    }
+
+    fun setPrefetchEnabled(enabled: Boolean) {
+        viewModelScope.launch { userPreferences.setPrefetchEnabled(enabled) }
+    }
+
+    fun setArtworkColorsEnabled(enabled: Boolean) {
+        viewModelScope.launch { userPreferences.setArtworkColorsEnabled(enabled) }
+    }
+
     val automaticDownload: StateFlow<AutomaticDownload> = userPreferences.automaticDownload
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), AutomaticDownload.INTERNAL)
 

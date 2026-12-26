@@ -29,16 +29,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.Divider
-import com.beatly.app.core.designsystem.Primary
-import com.beatly.app.core.designsystem.Secondary
 import com.beatly.app.core.designsystem.Overlay
-import com.beatly.app.core.designsystem.SurfaceVariant
 import com.beatly.app.core.designsystem.component.ArtworkImage
 import com.beatly.app.core.player.PlayerUiState
 
 @Composable
-fun MiniPlayer(
+internal fun MiniPlayer(
     state: PlayerUiState?,
+    colors: PlayerColors,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onClick: () -> Unit,
@@ -53,14 +51,14 @@ fun MiniPlayer(
     Surface(
         modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
         shape = RoundedCornerShape(18.dp),
-        color = SurfaceVariant,
+        color = colors.miniSurface,
         border = BorderStroke(1.dp, Divider),
     ) {
         Column {
             // Hairline progress along the top edge.
             Box(Modifier.fillMaxWidth().height(2.dp)) {
                 Surface(Modifier.fillMaxWidth().height(2.dp), color = Overlay) {}
-                Surface(Modifier.fillMaxWidth(progress).height(2.dp), color = Primary) {}
+                Surface(Modifier.fillMaxWidth(progress).height(2.dp), color = colors.accent) {}
             }
             Row(
                 modifier = Modifier
@@ -102,12 +100,12 @@ fun MiniPlayer(
 
                 IconButton(onClick = onPlayPause) {
                     if (state.isBuffering) {
-                        CircularProgressIndicator(Modifier.size(24.dp), color = Primary, strokeWidth = 2.dp)
+                        CircularProgressIndicator(Modifier.size(24.dp), color = colors.accent, strokeWidth = 2.dp)
                     } else {
                         Icon(
                             imageVector = if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             contentDescription = if (state.isPlaying) "Pausar" else "Reproducir",
-                            tint = Primary,
+                            tint = colors.accent,
                             modifier = Modifier.size(30.dp),
                         )
                     }
@@ -116,7 +114,7 @@ fun MiniPlayer(
                     Icon(
                         imageVector = Icons.Filled.SkipNext,
                         contentDescription = "Siguiente",
-                        tint = Secondary.copy(alpha = if (state.hasNext) 1f else 0.4f),
+                        tint = colors.accent.copy(alpha = if (state.hasNext) 1f else 0.4f),
                         modifier = Modifier.size(28.dp),
                     )
                 }

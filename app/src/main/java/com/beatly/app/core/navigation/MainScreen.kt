@@ -62,6 +62,7 @@ import com.beatly.app.feature.player.presentation.MiniPlayer
 import com.beatly.app.feature.player.presentation.PlayerScreen
 import com.beatly.app.feature.player.presentation.PlayerViewModel
 import com.beatly.app.feature.player.presentation.QueueScreen
+import com.beatly.app.feature.player.presentation.rememberPlayerColors
 import com.beatly.app.feature.profile.presentation.ProfileViewModel
 import com.beatly.app.feature.search.presentation.SearchScreen
 import com.beatly.app.feature.settings.presentation.SettingsScreen
@@ -86,6 +87,8 @@ fun MainScreen(modifier: Modifier = Modifier) {
     val playerViewModel: PlayerViewModel = koinViewModel()
     val youtubeLibraryViewModel: YoutubeLibraryViewModel = koinViewModel()
     val playerState by playerViewModel.state.collectAsStateWithLifecycle()
+    val artworkColorsEnabled by playerViewModel.artworkColorsEnabled.collectAsStateWithLifecycle()
+    val playerColors = rememberPlayerColors(playerState.artworkUrl, artworkColorsEnabled)
     val playerLikedIds by playerViewModel.likedIds.collectAsStateWithLifecycle()
     val playerDownloads by playerViewModel.downloads.collectAsStateWithLifecycle()
     var searchSeed by rememberSaveable { mutableStateOf("") }
@@ -212,6 +215,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
                     Column {
                         MiniPlayer(
                             state = playerState,
+                            colors = playerColors,
                             onPlayPause = playerViewModel::playPause,
                             onNext = playerViewModel::next,
                             onClick = {
@@ -347,6 +351,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
                 val playerInfo by playerInfoViewModel.info.collectAsStateWithLifecycle()
                 LaunchedEffect(playerState.currentTrack?.id) { playerInfoViewModel.load(playerState.currentTrack) }
                 PlayerScreen(
+                    colors = playerColors,
                     sleepTimer = sleepTimer,
                     onStartSleepTimer = playerViewModel::startSleepTimer,
                     onSleepAtEndOfTrack = playerViewModel::sleepAtEndOfTrack,
@@ -390,7 +395,16 @@ fun MainScreen(modifier: Modifier = Modifier) {
                 )
             }
             composable(BeatlyDestinations.SETTINGS) {
-                SettingsScreen(onBack = { navController.popBackStack() })
+                SettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    playerViewModel = playerViewModel,
+                    displayName = profileDisplayName,
+                    photoUrl = profilePhotoUrl,
+                    syncStatus = profileSyncText,
+                    onSync = if (canSync) profileViewModel::syncLibrary else null,
+                    onOpenDownloads = { navController.navigate(BeatlyDestinations.library(DOWNLOADS_KEY)) },
+                    onOpenYoutube = { navController.navigate(BeatlyDestinations.YOUTUBE_LIBRARY) },
+                )
             }
             }
         }

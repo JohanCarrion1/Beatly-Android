@@ -27,7 +27,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -47,8 +46,9 @@ import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun PlayerScreen(
+internal fun PlayerScreen(
     state: PlayerUiState,
+    colors: PlayerColors,
     onBack: () -> Unit,
     sleepTimer: SleepTimerState,
     onStartSleepTimer: (Int) -> Unit,
@@ -95,9 +95,7 @@ fun PlayerScreen(
         } finally { lyricsLoading = false }
     }
     val active = lyrics?.activeIndex(state.positionMs) ?: -1
-    val coverTint = rememberDominantColor(state.artworkUrl)
-    val tintedBackground = lerp(Background, Primary, 0.19f)
-    val playerTop = coverTint?.let { lerp(tintedBackground, it, 0.05f) } ?: tintedBackground
+    val accent = colors.accent
     val openMenu = LocalTrackMenu.current
     // While dragging, the bar follows the finger and seeks once on release.
     var dragged by remember(state.mediaId) { mutableStateOf<Float?>(null) }
@@ -113,7 +111,7 @@ fun PlayerScreen(
         modifier = modifier
             .fillMaxSize()
             .background(Background)
-            .background(Brush.verticalGradient(0f to playerTop, 0.68f to Background))
+            .background(Brush.verticalGradient(0f to colors.top, 0.68f to Background))
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
     val pageHeight = maxHeight
@@ -145,7 +143,7 @@ fun PlayerScreen(
                 Icon(
                     Icons.Outlined.Bedtime,
                     "Temporizador de apagado",
-                    tint = if (sleepTimer == SleepTimerState.Off) Color.White else Primary,
+                    tint = if (sleepTimer == SleepTimerState.Off) Color.White else accent,
                 )
             }
             IconButton(onClick = { state.currentTrack?.let(openMenu) }, enabled = state.currentTrack != null) {
@@ -187,7 +185,7 @@ fun PlayerScreen(
                         Icon(
                             if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                             if (isLiked) "Quitar de Me gusta" else "Me gusta",
-                            tint = if (isLiked) Primary else OnBackground,
+                            tint = if (isLiked) accent else OnBackground,
                         )
                     }
                     state.currentTrack?.let { track ->
@@ -195,7 +193,7 @@ fun PlayerScreen(
                             Icon(
                                 Icons.AutoMirrored.Filled.PlaylistAdd,
                                 contentDescription = "Añadir a playlist",
-                                tint = Primary,
+                                tint = accent,
                             )
                         }
                     }
@@ -223,15 +221,15 @@ fun PlayerScreen(
                                 size.width * if (rtl) 1f - fraction else fraction,
                                 center.y,
                             )
-                            drawLine(OnSurfaceVariant.copy(alpha = 0.22f), start, end(1f), stroke, StrokeCap.Round)
+                            drawLine(accent.copy(alpha = 0.23f), start, end(1f), stroke, StrokeCap.Round)
                             if (buffered > 0f) {
-                                drawLine(OnSurfaceVariant.copy(alpha = 0.50f), start, end(buffered), stroke, StrokeCap.Round)
+                                drawLine(accent.copy(alpha = 0.52f), start, end(buffered), stroke, StrokeCap.Round)
                             }
                             val thumbCenter = end(slider.value)
                             if (slider.value > 0f) {
-                                drawLine(Primary, start, thumbCenter, stroke, StrokeCap.Round)
+                                drawLine(accent, start, thumbCenter, stroke, StrokeCap.Round)
                             }
-                            drawCircle(Primary, radius = size.height / 2f, center = thumbCenter)
+                            drawCircle(accent, radius = size.height / 2f, center = thumbCenter)
                         }
                     },
                 )
@@ -252,17 +250,17 @@ fun PlayerScreen(
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onShuffleToggle, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.Shuffle, "Aleatorio", tint = if (state.shuffleEnabled) Primary else Color.White) }
+                IconButton(onClick = onShuffleToggle, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.Shuffle, "Aleatorio", tint = if (state.shuffleEnabled) accent else Color.White) }
                 IconButton(onClick = onPrevious, enabled = state.hasPrevious, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.SkipPrevious, "Anterior", Modifier.size(32.dp)) }
                 FilledIconButton(
                     onClick = onPlayPause,
                     enabled = state.hasCurrent,
                     modifier = Modifier.size(64.dp),
-                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = Primary, contentColor = OnPrimary),
+                    colors = IconButtonDefaults.filledIconButtonColors(containerColor = accent, contentColor = Background),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (buffering) {
-                            CircularProgressIndicator(Modifier.size(48.dp), color = OnPrimary, strokeWidth = 2.dp)
+                            CircularProgressIndicator(Modifier.size(48.dp), color = Background, strokeWidth = 2.dp)
                         }
                         val (icon, label) = when {
                             playbackError != null -> Icons.Filled.Refresh to "Reintentar"
@@ -276,7 +274,7 @@ fun PlayerScreen(
                 }
                 IconButton(onClick = onNext, enabled = state.hasNext, modifier = Modifier.weight(1f)) { Icon(Icons.Filled.SkipNext, "Siguiente", Modifier.size(32.dp)) }
                 IconButton(onClick = onRepeatToggle, modifier = Modifier.weight(1f)) { Icon(if (state.repeatMode == RepeatMode.ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                    "Repetir", tint = if (state.repeatMode == RepeatMode.OFF) Color.White else Primary) }
+                    "Repetir", tint = if (state.repeatMode == RepeatMode.OFF) Color.White else accent) }
             }
             val retryDownload = downloadState is TrackDownloadUi.Failed
             val isDownloaded = downloadState == TrackDownloadUi.Downloaded
@@ -287,14 +285,15 @@ fun PlayerScreen(
                     if (isDownloaded) Icons.Filled.DownloadDone else if (retryDownload) Icons.Filled.Refresh else Icons.Filled.Download,
                     Modifier.weight(1f),
                     enabled = state.hasCurrent && downloading == null,
+                    accent = accent,
                 ) {
                     if (isDownloaded) state.currentTrack?.let(openMenu) else showDownloadDialog = true
                 }
-                PlayerAction("Radio", Icons.Filled.Radio, Modifier.weight(1f), state.hasCurrent, onStartRadio)
-                PlayerAction("${state.playbackSpeed.speedLabel()} ×", Icons.Filled.Speed, Modifier.weight(1f), state.hasCurrent) {
+                PlayerAction("Radio", Icons.Filled.Radio, Modifier.weight(1f), state.hasCurrent, accent, onStartRadio)
+                PlayerAction("${state.playbackSpeed.speedLabel()} ×", Icons.Filled.Speed, Modifier.weight(1f), state.hasCurrent, accent) {
                     showSpeed = true
                 }
-                PlayerAction("Compartir", Icons.Filled.Share, Modifier.weight(1f), state.hasCurrent) {
+                PlayerAction("Compartir", Icons.Filled.Share, Modifier.weight(1f), state.hasCurrent, accent) {
                     val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(android.content.Intent.EXTRA_TEXT, "${state.title.orEmpty()} — ${state.artist.orEmpty()}")
@@ -311,9 +310,9 @@ fun PlayerScreen(
             }
 
             Row(Modifier.fillMaxWidth()) {
-                PlayerTab("Cola", onQueueClick, state.queue.isNotEmpty(), Modifier.weight(1f))
-                PlayerTab("Letra", { showLyrics = true }, state.hasCurrent, Modifier.weight(1f))
-                PlayerTab("Similares", { showRelated = true }, state.currentTrack != null, Modifier.weight(1f))
+                PlayerTab("Cola", onQueueClick, state.queue.isNotEmpty(), Modifier.weight(1f), accent)
+                PlayerTab("Letra", { showLyrics = true }, state.hasCurrent, Modifier.weight(1f), accent)
+                PlayerTab("Similares", { showRelated = true }, state.currentTrack != null, Modifier.weight(1f), accent)
             }
 
         }
@@ -347,25 +346,13 @@ fun PlayerScreen(
         }
     }
     if (showSpeed) {
-        AlertDialog(
-            onDismissRequest = { showSpeed = false },
-            title = { Text("Velocidad de reproducción") },
-            text = {
-                Column {
-                    listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).chunked(3).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            row.forEach { speed ->
-                                FilterChip(
-                                    selected = state.playbackSpeed == speed,
-                                    onClick = { onPlaybackSpeed(speed); showSpeed = false },
-                                    label = { Text("${speed.speedLabel()} ×") },
-                                )
-                            }
-                        }
-                    }
-                }
+        PlaybackSpeedDialog(
+            speed = state.playbackSpeed,
+            onSelect = { speed ->
+                onPlaybackSpeed(speed)
+                showSpeed = false
             },
-            confirmButton = { TextButton(onClick = { showSpeed = false }) { Text("Cerrar") } },
+            onDismiss = { showSpeed = false },
         )
     }
 
@@ -437,15 +424,13 @@ private val SeekThumbDiameter = 12.dp
 
 private fun Modifier.playerContentWidth() = padding(horizontal = 16.dp).widthIn(max = 420.dp).fillMaxWidth()
 
-private fun Float.speedLabel(): String =
-    toString().removeSuffix(".0").replace('.', ',')
-
 @Composable
 private fun PlayerAction(
     label: String,
     icon: ImageVector,
     modifier: Modifier,
     enabled: Boolean,
+    accent: Color,
     onClick: () -> Unit,
 ) {
     Surface(
@@ -460,7 +445,7 @@ private fun PlayerAction(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
         ) {
-            Icon(icon, null, Modifier.size(19.dp), tint = if (enabled) Secondary else OnSurfaceVariant)
+            Icon(icon, null, Modifier.size(19.dp), tint = if (enabled) accent else OnSurfaceVariant)
             Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
@@ -524,9 +509,9 @@ private fun RelatedSongsSheet(
 }
 
 @Composable
-private fun PlayerTab(label: String, onClick: () -> Unit, enabled: Boolean, modifier: Modifier = Modifier) {
+private fun PlayerTab(label: String, onClick: () -> Unit, enabled: Boolean, modifier: Modifier, accent: Color) {
     TextButton(onClick = onClick, enabled = enabled, modifier = modifier) {
         Text(label, style = MaterialTheme.typography.labelLarge,
-            color = if (enabled) Secondary else OnSurfaceVariant.copy(alpha = 0.40f))
+            color = if (enabled) accent else OnSurfaceVariant.copy(alpha = 0.40f))
     }
 }

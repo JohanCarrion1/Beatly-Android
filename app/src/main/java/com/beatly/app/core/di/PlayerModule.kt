@@ -21,7 +21,7 @@ val playerModule = module {
     single { PlaybackRecovery() }
     single { PlayerConnection(androidContext(), get(), get(), get()) }
     single { SleepTimer() }
-    viewModel { PlayerViewModel(get(), get(), get(), get(), get()) }
+    viewModel { PlayerViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { PlayerInfoViewModel(get(), get(), get(), get()) }
     viewModel { TrackMenuViewModel(get(), get(), get(), get()) }
 }

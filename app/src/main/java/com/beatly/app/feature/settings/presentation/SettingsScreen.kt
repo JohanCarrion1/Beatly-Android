@@ -3,363 +3,434 @@ package com.beatly.app.feature.settings.presentation
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.CloudSync
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
-import com.beatly.app.R
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.beatly.app.core.designsystem.Dimens
-import com.beatly.app.core.designsystem.Divider
-import com.beatly.app.core.designsystem.OnSurfaceVariant
-import com.beatly.app.core.designsystem.Primary
-import com.beatly.app.core.designsystem.component.BeatlyTextField
-import com.beatly.app.core.designsystem.component.BeatlyTopBar
-import com.beatly.app.core.designsystem.component.SectionHeader
+import com.beatly.app.R
+import com.beatly.app.core.common.formatDurationMs
+import com.beatly.app.core.designsystem.component.UserAvatar
 import com.beatly.app.core.domain.model.AudioQuality
 import com.beatly.app.core.domain.model.AutomaticDownload
-import com.beatly.app.core.domain.model.TrackSource
+import com.beatly.app.core.player.SleepTimerState
+import com.beatly.app.feature.player.presentation.PlaybackSpeedDialog
+import com.beatly.app.feature.player.presentation.PlayerViewModel
+import com.beatly.app.feature.player.presentation.SleepTimerDialog
+import com.beatly.app.feature.player.presentation.speedLabel
 import org.koin.androidx.compose.koinViewModel
 
+private enum class SettingsPage(val title: String) {
+    HOME("Ajustes"),
+    ACCOUNT("Cuenta"),
+    PLAYBACK("Reproducción"),
+    DOWNLOADS("Descargas"),
+    DATA("Datos y audio"),
+    SOURCES("Fuentes de música"),
+}
+
 @Composable
-fun SettingsScreen(
+internal fun SettingsScreen(
     onBack: () -> Unit,
+    playerViewModel: PlayerViewModel,
+    displayName: String?,
+    photoUrl: String?,
+    syncStatus: String,
+    onSync: (() -> Unit)?,
+    onOpenDownloads: () -> Unit,
+    onOpenYoutube: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = koinViewModel(),
 ) {
+    var page by rememberSaveable { mutableStateOf(SettingsPage.HOME) }
+    val pages = rememberSaveableStateHolder()
     val email by viewModel.email.collectAsStateWithLifecycle()
-    val downloadCount by viewModel.downloadCount.collectAsStateWithLifecycle()
-    val enabledSources by viewModel.enabledSources.collectAsStateWithLifecycle()
-    val invidiousInstances by viewModel.invidiousInstances.collectAsStateWithLifecycle()
-    val jamendoClientId by viewModel.jamendoClientId.collectAsStateWithLifecycle()
-    val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
-    val automaticDownload by viewModel.automaticDownload.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val requestMusicStorage = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) viewModel.setAutomaticDownload(AutomaticDownload.LOCAL)
-    }
-    val downloadQuality by viewModel.downloadQuality.collectAsStateWithLifecycle()
-
-    val sources = remember {
-        listOf(
-            TrackSource.AUDIUS,
-            TrackSource.INVIDIOUS,
-            TrackSource.DEEZER,
-            TrackSource.ARCHIVE,
-            TrackSource.JAMENDO,
-            TrackSource.CCMIXTER,
-            TrackSource.PIXABAY,
-            TrackSource.UPPBEAT,
-            TrackSource.BANDCAMP,
-        )
-    }
+    val downloaded by viewModel.downloadCount.collectAsStateWithLifecycle()
+    val name = displayName?.takeIf(String::isNotBlank)
+    val back = { if (page == SettingsPage.HOME) onBack() else page = SettingsPage.HOME }
+    BackHandler(enabled = page != SettingsPage.HOME, onBack = back)
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
+        modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding().navigationBarsPadding(),
     ) {
-        BeatlyTopBar(
-            title = "Ajustes",
-            navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
-            onNavigationClick = onBack,
-        )
-
-        SectionHeader(
-            title = "Cuenta",
-            modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
-        )
-        Text(
-            text = email ?: "Sesión activa",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = Dimens.SpaceMd),
-        )
-        TextButton(
-            onClick = viewModel::logOut,
-            modifier = Modifier.padding(horizontal = Dimens.SpaceSm),
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.Logout,
-                contentDescription = null,
-                tint = Primary,
-            )
-            Text(text = "Cerrar sesión", color = Primary)
-        }
-
-        SettingsDivider()
-
-        SectionHeader(
-            title = "Almacenamiento",
-            modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
-        )
-        Text(
-            text = "$downloadCount canciones descargadas",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = Dimens.SpaceMd),
-        )
-        TextButton(
-            onClick = viewModel::clearDownloads,
-            enabled = downloadCount > 0,
-            modifier = Modifier.padding(horizontal = Dimens.SpaceSm),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.DeleteSweep,
-                contentDescription = null,
-                tint = if (downloadCount > 0) Primary else OnSurfaceVariant,
-            )
-            Text(
-                text = "Borrar todas las descargas",
-                color = if (downloadCount > 0) Primary else OnSurfaceVariant,
-            )
-        }
-
-        Column(modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm)) {
-            Text("Descarga automática al escuchar", style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "Guarda las canciones cuando el audio completo está en caché.",
-                style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant,
-            )
-            AutomaticDownload.entries.forEach { mode ->
-                FilterChip(
-                    selected = automaticDownload == mode,
-                    onClick = {
-                        if (mode == AutomaticDownload.LOCAL && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
-                            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-                        ) {
-                            requestMusicStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                        } else {
-                            viewModel.setAutomaticDownload(mode)
-                        }
-                    },
-                    label = { Text(mode.label) },
-                )
-            }
-            Spacer(Modifier.height(Dimens.SpaceSm))
-            Text("Calidad al descargar de YouTube", style = MaterialTheme.typography.bodyLarge)
-            Text(
-                "Automática ahorra datos en conexiones medidas. La app reutiliza audio completo si ya está en caché.",
-                style = MaterialTheme.typography.bodySmall,
-                color = OnSurfaceVariant,
-            )
-            AudioQuality.entries.forEach { quality ->
-                FilterChip(
-                    selected = downloadQuality == quality,
-                    onClick = { viewModel.setDownloadQuality(quality) },
-                    label = { Text(quality.label) },
-                )
-            }
-        }
-        SettingsDivider()
-
-        SectionHeader(
-            title = "Reproducción",
-            modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "Reproducción automática",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "Recomienda música del mismo género según lo que escuchas",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OnSurfaceVariant,
-                )
-            }
-            Switch(checked = autoplay, onCheckedChange = viewModel::setAutoplay)
-        }
-
-        SettingsDivider()
-
-        SectionHeader(
-            title = "Fuentes de música",
-            modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
-        )
-        Text(
-            text = "Activa o desactiva fuentes y configura tus claves. Los cambios se aplican al instante.",
-            style = MaterialTheme.typography.bodySmall,
-            color = OnSurfaceVariant,
-            modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceXs),
-        )
-
-        sources.forEach { source ->
-            SourceToggleRow(
-                source = source,
-                enabled = source in enabledSources,
-                status = sourceStatus(source, jamendoClientId),
-                onToggle = { viewModel.setSourceEnabled(source, it) },
-            )
-
-            when (source) {
-                TrackSource.INVIDIOUS -> BeatlyTextField(
-                    value = invidiousInstances,
-                    onValueChange = viewModel::setInvidiousInstances,
-                    label = "Instancias Invidious (separadas por coma)",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceXs),
-                )
-
-                TrackSource.JAMENDO -> BeatlyTextField(
-                    value = jamendoClientId,
-                    onValueChange = viewModel::setJamendoClientId,
-                    label = "Jamendo Client ID (opcional)",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceXs),
-                )
-
-                else -> Unit
-            }
-        }
-
-        SettingsDivider()
-
-        SectionHeader(
-            title = "Acerca de",
-            modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
-        )
-        InfoRow(label = "Aplicación", value = stringResource(R.string.app_name))
-        InfoRow(label = "Versión", value = viewModel.appVersion)
-
-        Spacer(Modifier.height(Dimens.SpaceXl))
-    }
-}
-
-private fun sourceStatus(source: TrackSource, jamendoKey: String): String = when (source) {
-    TrackSource.AUDIUS -> "Sin clave · audio completo"
-    TrackSource.INVIDIOUS -> "Sin clave · audio completo · fallback de instancias"
-    TrackSource.DEEZER -> "Sin clave · solo metadata y portadas"
-    TrackSource.ARCHIVE -> "Sin clave · audio completo (archive.org)"
-    TrackSource.JAMENDO -> if (jamendoKey.isBlank()) "Sin clave (opcional)" else "Configurada"
-    TrackSource.CCMIXTER -> "Sin clave · audio completo"
-    TrackSource.PIXABAY -> "Sin clave · audio completo"
-    TrackSource.UPPBEAT -> "Sin clave · audio completo"
-    TrackSource.BANDCAMP -> "Bloqueado por Cloudflare"
-    TrackSource.JIOSAAVN -> "Sin clave · audio completo (resolución automática)"
-}
-
-@Composable
-private fun SettingsDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(vertical = Dimens.SpaceSm),
-        color = Divider,
-    )
-}
-
-@Composable
-private fun SourceToggleRow(
-    source: TrackSource,
-    enabled: Boolean,
-    status: String,
-    onToggle: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(Dimens.ArtworkBadge)
-                    .clip(CircleShape)
-                    .background(Color(source.badgeColor)),
-                contentAlignment = Alignment.Center,
+        SettingsHeader(page, onBack = back)
+        pages.SaveableStateProvider(page.name) {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = source.badge,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Spacer(Modifier.width(Dimens.SpaceSm))
-            Column {
-                Text(
-                    text = source.displayName,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = status,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OnSurfaceVariant,
-                )
+                when (page) {
+                    SettingsPage.HOME -> {
+                        SettingsFeatureCard(name ?: "Cuenta", email ?: "Perfil y sincronización",
+                            onClick = { page = SettingsPage.ACCOUNT },
+                        ) {
+                            UserAvatar(
+                                name = name ?: email.orEmpty(), size = 52.dp, photoUrl = photoUrl,
+                                backgroundColor = MaterialTheme.colorScheme.primary,
+                                textColor = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                        SettingsPanel {
+                            SettingsAction(
+                                "Reproducción", Icons.Outlined.GraphicEq,
+                                onClick = { page = SettingsPage.PLAYBACK },
+                                subtitle = "Cola, temporizador y colores de portada",
+                            )
+                            SettingsDivider()
+                            SettingsAction(
+                                "Descargas", Icons.Outlined.Download,
+                                onClick = { page = SettingsPage.DOWNLOADS },
+                                subtitle = downloadLabel(downloaded),
+                            )
+                            SettingsDivider()
+                            SettingsAction(
+                                "Datos y audio", Icons.Outlined.Wifi,
+                                onClick = { page = SettingsPage.DATA },
+                                subtitle = "Precarga y calidad de descarga",
+                            )
+                        }
+                        SettingsPanel {
+                            SettingsAction(
+                                "Avanzado", Icons.Outlined.Tune,
+                                onClick = { page = SettingsPage.SOURCES },
+                                subtitle = "Catálogos de música y configuración técnica",
+                            )
+                        }
+                        Text(
+                            "Mellow ${viewModel.appVersion}",
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    SettingsPage.ACCOUNT -> SettingsAccount(
+                        name, email, photoUrl, syncStatus, onSync, onOpenYoutube, viewModel::logOut,
+                    )
+
+                    SettingsPage.PLAYBACK -> SettingsPlayback(viewModel, playerViewModel)
+                    SettingsPage.DOWNLOADS -> SettingsDownloads(downloaded, viewModel, onOpenDownloads)
+                    SettingsPage.DATA -> SettingsData(viewModel)
+                    SettingsPage.SOURCES -> SettingsSources(viewModel)
+                }
             }
         }
-        Switch(checked = enabled, onCheckedChange = onToggle)
     }
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
+private fun SettingsHeader(page: SettingsPage, onBack: () -> Unit) {
+    val root = page == SettingsPage.HOME
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 18.dp, top = 10.dp, bottom = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        FilledTonalIconButton(onClick = onBack, shape = RoundedCornerShape(15.dp)) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver")
+        }
         Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = OnSurfaceVariant,
+            page.title, Modifier.weight(1f),
+            style = if (root) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.ExtraBold,
         )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+        if (root) {
+            Image(painterResource(R.drawable.mellow_logo), contentDescription = null, modifier = Modifier.size(52.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsAccount(
+    name: String?,
+    email: String?,
+    photoUrl: String?,
+    syncStatus: String,
+    onSync: (() -> Unit)?,
+    onOpenYoutube: () -> Unit,
+    onLogOut: () -> Unit,
+) {
+    var confirmLogOut by rememberSaveable { mutableStateOf(false) }
+    SettingsPanel {
+        Row(
+            Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            UserAvatar(
+                name = name ?: email.orEmpty(), size = 52.dp, photoUrl = photoUrl,
+                backgroundColor = MaterialTheme.colorScheme.secondaryContainer,
+                textColor = MaterialTheme.colorScheme.primary,
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(name ?: "Tu cuenta", style = MaterialTheme.typography.titleLarge)
+                email?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        SettingsDivider()
+        SettingsAction(
+            "Sincronizar biblioteca",
+            Icons.Outlined.CloudSync,
+            onClick = { onSync?.invoke() },
+            subtitle = syncStatus.takeIf(String::isNotBlank),
+            enabled = onSync != null,
+        )
+        SettingsDivider()
+        SettingsAction("YouTube Music", Icons.Outlined.PlayCircleOutline, onClick = onOpenYoutube, subtitle = "Acceso a tus playlists")
+    }
+    SettingsPanel {
+        SettingsAction("Cerrar sesión", Icons.AutoMirrored.Outlined.Logout, onClick = { confirmLogOut = true })
+    }
+    if (confirmLogOut) {
+        AlertDialog(
+            onDismissRequest = { confirmLogOut = false },
+            title = { Text("¿Cerrar sesión en Mellow?") },
+            text = { Text("Puedes volver a iniciar sesión para sincronizar tu biblioteca.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLogOut = false
+                    onLogOut()
+                }) { Text("Cerrar sesión") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLogOut = false }) { Text("Cancelar") } },
         )
     }
+}
+
+@Composable
+private fun SettingsPlayback(viewModel: SettingsViewModel, player: PlayerViewModel) {
+    val autoplay by viewModel.autoplay.collectAsStateWithLifecycle()
+    val skipSilence by viewModel.skipSilence.collectAsStateWithLifecycle()
+    val dynamicColors by viewModel.artworkColorsEnabled.collectAsStateWithLifecycle()
+    val state by player.state.collectAsStateWithLifecycle()
+    val timer by player.sleepTimerState.collectAsStateWithLifecycle()
+    var showSpeed by rememberSaveable { mutableStateOf(false) }
+    var showTimer by rememberSaveable { mutableStateOf(false) }
+
+    SettingsPanel {
+        SettingsToggle(
+            "Continuar al terminar la cola",
+            "Añade canciones similares cuando se acaba tu lista.",
+            autoplay, viewModel::setAutoplay,
+        ) { SettingsIcon(Icons.AutoMirrored.Outlined.QueueMusic) }
+        SettingsDivider()
+        SettingsAction(
+            "Velocidad de reproducción", Icons.Outlined.Speed, onClick = { showSpeed = true },
+            subtitle = "${state.playbackSpeed.speedLabel()} ×",
+        )
+        SettingsDivider()
+        SettingsAction(
+            "Temporizador", Icons.Outlined.Bedtime, onClick = { showTimer = true },
+            subtitle = when (val timing = timer) {
+                SleepTimerState.Off -> if (state.hasCurrent) "Pausa después de un tiempo" else "Disponible al seleccionar una canción"
+                SleepTimerState.EndOfTrack -> "Al terminar la canción"
+                is SleepTimerState.Countdown -> "Quedan ${formatDurationMs(timing.secondsRemaining * 1_000L)}"
+            },
+            enabled = state.hasCurrent || timer != SleepTimerState.Off,
+        )
+    }
+    SettingsPanel {
+        SettingsToggle(
+            "Saltar silencios", "Acorta los tramos silenciosos.",
+            skipSilence, viewModel::setSkipSilence,
+        ) { SettingsIcon(Icons.AutoMirrored.Outlined.VolumeOff) }
+        SettingsDivider()
+        SettingsToggle(
+            "Colores de la portada", "Adapta la barra, los controles y el fondo a cada canción.",
+            dynamicColors, viewModel::setArtworkColorsEnabled,
+        ) { SettingsIcon(Icons.Outlined.Palette) }
+    }
+
+    if (showSpeed) {
+        PlaybackSpeedDialog(
+            speed = state.playbackSpeed,
+            onSelect = {
+                player.setPlaybackSpeed(it)
+                showSpeed = false
+            },
+            onDismiss = { showSpeed = false },
+        )
+    }
+    if (showTimer) {
+        SleepTimerDialog(
+            timer = timer,
+            hasTrack = state.hasCurrent,
+            onSelectMinutes = player::startSleepTimer,
+            onEndOfTrack = player::sleepAtEndOfTrack,
+            onCancel = player::cancelSleepTimer,
+            onDismiss = { showTimer = false },
+        )
+    }
+}
+
+@Composable
+private fun SettingsDownloads(downloaded: Int, viewModel: SettingsViewModel, onOpenDownloads: () -> Unit) {
+    val mode by viewModel.automaticDownload.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var showMode by rememberSaveable { mutableStateOf(false) }
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    val requestStorage = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.setAutomaticDownload(AutomaticDownload.LOCAL)
+        else Toast.makeText(context, "Permite el acceso a Música para guardar MP3.", Toast.LENGTH_LONG).show()
+    }
+
+    SettingsFeatureCard("Música sin conexión", downloadLabel(downloaded), onClick = onOpenDownloads) {
+        SettingsIcon(Icons.Outlined.Download, highlighted = true)
+    }
+    SettingsPanel {
+        SettingsAction(
+            "Guardado automático", Icons.Outlined.Album, onClick = { showMode = true },
+            subtitle = automaticLabel(mode),
+        )
+        SettingsDivider()
+        SettingsAction(
+            "Borrar descargas", Icons.Outlined.DeleteOutline, onClick = { confirmClear = true },
+            subtitle = "Libera espacio en el teléfono",
+            enabled = downloaded > 0, tint = MaterialTheme.colorScheme.error,
+        )
+    }
+
+    if (showMode) {
+        SettingsPicker(
+            title = "Guardado automático",
+            icon = Icons.Outlined.Download,
+            options = AutomaticDownload.entries,
+            current = mode,
+            label = ::automaticLabel,
+            description = { option ->
+                when (option) {
+                    AutomaticDownload.OFF -> "Las descargas se inician manualmente."
+                    AutomaticDownload.INTERNAL -> "Guarda en Mellow las canciones que ya están completas en la caché."
+                    AutomaticDownload.LOCAL -> "Guarda como MP3 las canciones que ya están completas en la caché."
+                }
+            },
+            onSelect = { option ->
+                showMode = false
+                if (option == AutomaticDownload.LOCAL && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestStorage.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                } else {
+                    viewModel.setAutomaticDownload(option)
+                }
+            },
+            onDismiss = { showMode = false },
+        )
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("¿Borrar las descargas de Mellow?") },
+            text = { Text("Se eliminarán tus copias sin conexión, incluidos los MP3 exportados desde Mellow.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    viewModel.clearDownloads()
+                }) { Text("Borrar", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancelar") } },
+        )
+    }
+}
+
+@Composable
+private fun SettingsData(viewModel: SettingsViewModel) {
+    val prefetch by viewModel.prefetchEnabled.collectAsStateWithLifecycle()
+    val quality by viewModel.downloadQuality.collectAsStateWithLifecycle()
+    var showQuality by rememberSaveable { mutableStateOf(false) }
+
+    SettingsPanel {
+        SettingsToggle(
+            "Precarga en redes sin límite",
+            "Adelanta el audio de la canción actual en conexiones como Wi‑Fi.",
+            prefetch, viewModel::setPrefetchEnabled,
+        ) { SettingsIcon(Icons.Outlined.Wifi) }
+        SettingsDivider()
+        SettingsAction(
+            "Calidad de descarga de YouTube", Icons.Outlined.GraphicEq,
+            onClick = { showQuality = true },
+            subtitle = quality.label,
+        )
+    }
+
+    if (showQuality) {
+        SettingsPicker(
+            title = "Calidad de descarga",
+            icon = Icons.Outlined.GraphicEq,
+            options = AudioQuality.entries,
+            current = quality,
+            label = AudioQuality::label,
+            description = { option ->
+                when (option) {
+                    AudioQuality.AUTO -> "Prefiere archivos más pequeños en redes con límite de datos."
+                    AudioQuality.HIGH -> "Prefiere el audio disponible de mayor calidad."
+                    AudioQuality.LOW -> "Prefiere archivos de audio más pequeños."
+                }
+            },
+            onSelect = { option ->
+                viewModel.setDownloadQuality(option)
+                showQuality = false
+            },
+            onDismiss = { showQuality = false },
+        )
+    }
+}
+
+private fun downloadLabel(count: Int): String = if (count == 1) "1 canción descargada" else "$count canciones descargadas"
+
+private fun automaticLabel(mode: AutomaticDownload): String = when (mode) {
+    AutomaticDownload.OFF -> "Desactivado"
+    AutomaticDownload.INTERNAL -> "Solo en la app"
+    AutomaticDownload.LOCAL -> "MP3 en Música"
 }

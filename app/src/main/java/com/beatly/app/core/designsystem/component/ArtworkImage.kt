@@ -100,7 +100,7 @@ fun ArtworkImage(
  * back protocol-relative ("//host/x.jpg") or blank values; normalise them and treat blanks as "no
  * artwork" so the placeholder is shown deliberately instead of a broken image request.
  */
-private fun String?.normalizedArtworkUrl(): String? {
+internal fun String?.normalizedArtworkUrl(): String? {
     val value = this?.trim().orEmpty()
     return when {
         value.isEmpty() -> null

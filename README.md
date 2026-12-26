@@ -4,7 +4,7 @@
 
 Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir música, con reproductor completo, cola, playlists, "Me gusta", biblioteca y descargas para reproducción offline.
 
-**Mellow 1.1.41** incorpora una Biblioteca por colecciones, descargas en lote de favoritos con archivos locales y un icono dorado sobre negro. El APK firmado se descarga desde la compilación de esta versión. [GitHub Actions](https://github.com/JohanCarrion1/Mellow_11/actions/workflows/build-apk.yml?query=branch%3Acodex%2Fmellow-library-1.1.41)
+**Mellow 1.1.42** reorganiza Ajustes y adapta los colores del reproductor a la portada. El APK firmado se descarga desde la compilación de esta versión. [GitHub Actions](https://github.com/JohanCarrion1/Mellow_11/actions/workflows/build-apk.yml?query=branch%3Acodex%2Fmellow-settings-1.1.42)
 
 La secuencia de versiones y la configuración de firma permanente están documentadas en [UPDATES.md](UPDATES.md).
 
@@ -13,13 +13,13 @@ La secuencia de versiones y la configuración de firma permanente están documen
 - **Cuenta**: inicio de sesión y sincronización de la biblioteca desde los ajustes del perfil.
 - **Inicio (Descubrir)**: recomendaciones con "Reproducir todo".
 - **Búsqueda unificada**: resultados de distintos catálogos, con prioridad para coincidencias de canción y artista y carga por páginas.
-- **Reproductor (Media3/ExoPlayer)**: servicio en primer plano, notificación de medios, mini-reproductor, pantalla completa, aleatorio, repetición y cola de reproducción visible (saltar/eliminar pistas).
+- **Reproductor (Media3/ExoPlayer)**: servicio en primer plano, notificación de medios, mini-reproductor, pantalla completa con color de portada, aleatorio, repetición y cola de reproducción visible (saltar/eliminar pistas).
 - **Persistencia de reproducción**: aleatorio, repetición y última cola se restauran al abrir la app (reanuda en pausa).
 - **Biblioteca**: favoritos, playlists, álbumes y artistas en lista o cuadrícula, con búsqueda, orden y accesos a descargas e historial. Los álbumes se muestran cuando las canciones guardadas tienen ese dato.
 - **YouTube Music**: desde Biblioteca, autoriza el acceso de solo lectura a las playlists disponibles para tu cuenta de YouTube y ábrelas en el servicio oficial.
 - **Copias de playlists**: guarda una playlist como JSON desde su pantalla de detalle. Restáurala como una lista nueva desde **Biblioteca → Importar playlist**. El archivo guarda los datos de las canciones y omite el audio, las credenciales y los enlaces de reproducción temporales.
 - **Descargas**: escucha sin conexión en la app o exportación a Música/Beatly como MP3. Desde **Tus favoritas → Descargar**, procesa archivos que ya están disponibles en el dispositivo.
-- **Ajustes**: cuenta (cerrar sesión), almacenamiento (borrar descargas) y "Acerca de".
+- **Ajustes**: cuenta y sincronización, reproducción, descargas y uso de datos. Los catálogos se configuran desde Avanzado.
 
 ## Stack
 

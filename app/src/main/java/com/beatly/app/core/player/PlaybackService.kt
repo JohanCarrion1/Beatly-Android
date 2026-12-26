@@ -38,7 +38,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -119,6 +121,11 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         sleepTimer.attach(player)
+        scope.launch {
+            preferences.skipSilenceEnabled.distinctUntilChanged().collect { enabled ->
+                player.skipSilenceEnabled = enabled
+            }
+        }
         observeListening(player)
         radio = RadioController(player, scope, recommendations, preferences, registry)
             .also { player.addListener(it) }
@@ -247,33 +254,34 @@ class PlaybackService : MediaSessionService() {
         val track = currentTrack(player) ?: return
         if (cacheJob?.isActive == true) return
         cacheJob = scope.launch {
-            val mode = preferences.automaticDownload.first()
             val network = getSystemService(android.net.ConnectivityManager::class.java)
-            var prefetched = false
-            while (player.isPlaying && player.currentMediaItem?.mediaId == track.id) {
-                if (audioCache.isCached(track.id) || !track.localUri.isNullOrBlank()) {
-                    mode.type?.let { downloads.saveFromPlayback(track, it) }
-                    return@launch
-                }
+            combine(preferences.automaticDownload, preferences.prefetchEnabled, ::Pair)
+                .distinctUntilChanged()
+                .collectLatest { (mode, prefetchEnabled) ->
+                    var prefetched = false
+                    while (player.isPlaying && player.currentMediaItem?.mediaId == track.id) {
+                        if (audioCache.isCached(track.id) || !track.localUri.isNullOrBlank()) {
+                            mode.type?.let { downloads.saveFromPlayback(track, it) }
+                            return@collectLatest
+                        }
 
-                // Use the playback buffer on metered connections, and prefetch only when
-                // there's enough buffered audio and the connection is unmetered.
-                val unmetered = network?.isActiveNetworkMetered == false
-                if ((!unmetered || prefetched) && mode.type == null) return@launch
-                val remaining = (player.duration - player.currentPosition).coerceAtLeast(0L)
-                val buffered = player.bufferedPosition - player.currentPosition
-                if (unmetered && !prefetched && remaining > 0L && buffered >= minOf(remaining, 15_000L)) {
-                    prefetched = true
-                    try {
-                        audioCache.prefetch(track)
-                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        android.util.Log.d("BeatlyCache", "Audio parcial conservado: ${error.message}")
+                        val canPrefetch = prefetchEnabled && network?.isActiveNetworkMetered == false
+                        if ((!canPrefetch || prefetched) && mode.type == null) return@collectLatest
+                        val remaining = (player.duration - player.currentPosition).coerceAtLeast(0L)
+                        val buffered = player.bufferedPosition - player.currentPosition
+                        if (canPrefetch && !prefetched && remaining > 0L && buffered >= minOf(remaining, 15_000L)) {
+                            prefetched = true
+                            try {
+                                audioCache.prefetch(track)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                android.util.Log.d("BeatlyCache", "Audio parcial conservado: ${error.message}")
+                            }
+                        }
+                        delay(1_000)
                     }
                 }
-                delay(1_000)
-            }
         }
     }
 
