@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -52,6 +53,7 @@ fun ArtworkImage(
     iconSize: Dp = Dimens.IconMd,
     seed: Any? = null,
     cacheOnDisk: Boolean = true,
+    placeholderIcon: ImageVector = Icons.Filled.MusicNote,
 ) {
     val placeholder = remember(seed, contentDescription) {
         artworkPlaceholderPalette(seed ?: contentDescription ?: url)
@@ -68,7 +70,7 @@ fun ArtworkImage(
         )
 
         Icon(
-            imageVector = Icons.Filled.MusicNote,
+            imageVector = placeholderIcon,
             contentDescription = contentDescription,
             modifier = Modifier.size(iconSize),
             tint = OnBackground.copy(alpha = 0.65f),

@@ -2,6 +2,7 @@ package com.beatly.app.core.data.source
 
 import android.util.Log
 import com.beatly.app.core.data.source.newpipe.NewPipeDownloader
+import com.beatly.app.core.domain.model.Artist
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.model.TrackSource
 import com.beatly.app.core.domain.source.SearchSource
@@ -12,11 +13,17 @@ import com.beatly.app.core.domain.util.YouTubeLink
 import com.beatly.app.core.domain.util.networkResult
 import com.beatly.app.core.recommendation.SongRadioSource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.schabi.newpipe.extractor.Page
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory
 import org.schabi.newpipe.extractor.playlist.PlaylistExtractor
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
@@ -267,14 +274,79 @@ class NewPipeSource : SearchSource, SongRadioSource {
         }
 
     private fun fetchItems(query: String, musicOnly: Boolean): List<StreamInfoItem> {
-        val service = ServiceList.YouTube
-        val filters = if (musicOnly) listOf(MUSIC_FILTER) else emptyList()
-        val handler = service.searchQHFactory.fromQuery(query.trim(), filters, "")
-        val extractor = service.getSearchExtractor(handler)
-        extractor.fetchPage()
-        return extractor.initialPage.items
-            .filterIsInstance<StreamInfoItem>()
-            .take(MAX_ITEMS)
+        val filter = if (musicOnly) MUSIC_FILTER else null
+        return fetchSearchPage(query, filter).filterIsInstance<StreamInfoItem>().take(MAX_ITEMS)
+    }
+
+    private fun fetchSearchPage(query: String, filter: String?) =
+        ServiceList.YouTube.getSearchExtractor(
+            ServiceList.YouTube.searchQHFactory.fromQuery(query.trim(), listOfNotNull(filter), ""),
+        ).run {
+            fetchPage()
+            initialPage.items
+        }
+
+    /** Only reads metadata. An upload thumbnail never becomes an artist photo. */
+    internal suspend fun artistPortrait(artist: Artist, tracks: List<Track>): String? = coroutineScope {
+        val anchors = tracks.filter { it.artistId == artist.id && (it.durationSeconds ?: 0) > 0 }
+            .distinctBy { TrackMatcher.dedupeKey(it.title, "") }.take(3)
+        if (anchors.isEmpty()) return@coroutineScope null
+        val directory = async {
+            fetchPortraitSearch(artist.name, YoutubeSearchQueryHandlerFactory.MUSIC_ARTISTS)
+                .filterIsInstance<ChannelInfoItem>()
+                .filter { TrackMatcher.isOfficialUpload(artist.name, it.name) }
+                .mapNotNull { item -> portraitChannelId(item.url)?.let { it to item } }.toMap()
+        }
+        val verifiedUploads = anchors.map { track ->
+            async {
+                val title = TrackMatcher.canonicalTitle(track.title)
+                fetchPortraitSearch("${artist.name} $title", null).filterIsInstance<StreamInfoItem>()
+                    .filter { item ->
+                        item.duration > 0 && TrackMatcher.isOfficialUpload(artist.name, item.uploaderName.orEmpty()) &&
+                            TrackMatcher.isMatch(track.title, item.name.orEmpty(), artist.name, item.uploaderName.orEmpty()) &&
+                            TrackMatcher.acceptsDuration(track.durationSeconds, item.duration.toInt(), artist.name, item.uploaderName.orEmpty())
+                    }
+                    .mapNotNull { item -> portraitChannelId(item.uploaderUrl)?.let { it to item } }
+                    .associate { it }
+            }
+        }.awaitAll().flatMap { it.entries }.groupBy({ it.key }, { it.value })
+        val musicProfiles = directory.await()
+        val ranked = verifiedUploads.entries.sortedByDescending { it.value.size }
+        val match = ranked.firstOrNull() ?: return@coroutineScope null
+        if (ranked.getOrNull(1)?.value?.size == match.value.size) return@coroutineScope null
+        val profile = musicProfiles[match.key]
+        val official = match.value.any { it.isUploaderVerified }
+        if (match.value.size < 2 && (profile == null || !(official || profile.isVerified))) {
+            return@coroutineScope null
+        }
+        profile?.thumbnails?.maxByOrNull { it.height }?.url?.let { return@coroutineScope it }
+
+        extractorSemaphore.withPermit {
+            runInterruptible(Dispatchers.IO) {
+                val channel = ServiceList.YouTube.getChannelExtractor("https://www.youtube.com/channel/${match.key}")
+                channel.fetchPage()
+                val channelName = channel.name
+                if (!TrackMatcher.isOfficialUpload(artist.name, channelName) || channelName.endsWith(" - Topic", true)) {
+                    null
+                } else {
+                    channel.avatars.maxByOrNull { it.height }?.url
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchPortraitSearch(query: String, filter: String?) =
+        networkResult {
+            extractorSemaphore.withPermit {
+                runInterruptible(Dispatchers.IO) { fetchSearchPage(query, filter) }
+            }
+        }.orEmpty()
+
+    private fun portraitChannelId(url: String?): String? {
+        val parsed = url?.toHttpUrlOrNull() ?: return null
+        if (parsed.host != "youtube.com" && !parsed.host.endsWith(".youtube.com")) return null
+        val parts = parsed.pathSegments
+        return parts.getOrNull(1)?.takeIf { parts.firstOrNull() == "channel" && it.matches(CHANNEL_ID) }
     }
 
     private fun StreamInfoItem.toTrack(): Track? {
@@ -360,6 +432,7 @@ class NewPipeSource : SearchSource, SongRadioSource {
         const val MAX_PLAYLIST_PAGES = 100
         const val LANGUAGE_CODE = "es"
         const val COUNTRY_CODE = "ES"
+        val CHANNEL_ID = Regex("UC[A-Za-z0-9_-]{22}")
         const val TAG = "BeatlyNewPipe"
         const val MAX_AUDIO_VARIANTS = 5
         val VIDEO_ID = Regex("[A-Za-z0-9_-]{11}")

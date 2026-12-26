@@ -27,7 +27,7 @@ object ArtistFilter {
 
     /** True only when [artist] performs the song: main artist, credited artist or featuring. */
     fun belongsTo(track: Track, artist: String, artistId: String? = null): Boolean {
-        if (artistId != null && track.artistId == artistId) return true
+        if (artistId != null) return hasCatalogCredit(track, artistId)
         val wanted = key(artist)
         if (wanted.isEmpty() || isImitation(track, artist)) return false
         if (key(track.artist) == wanted || channelKey(track.artist) == wanted) return true
@@ -43,23 +43,12 @@ object ArtistFilter {
         return credits(track.title.substring(0, dash.range.first)).any { key(it) == wanted }
     }
 
-    /**
-     * The songs of one catalogue artist among [tracks]: his own and real collaborations. Another
-     * profile with the same name is usually somebody else, so it only counts for little known
-     * artists, whose songs are often split across several profiles.
-     */
-    fun songsOf(artist: Artist, tracks: List<Track>): List<Track> {
-        val wanted = key(artist.name)
-        val acceptNamesakes = artist.fanCount < NAMESAKE_MAX_FANS
-        return tracks.filter { track ->
-            when {
-                track.artistId == artist.id -> true
-                !belongsTo(track, artist.name, artist.id) -> false
-                track.artistId != null && key(track.artist) == wanted -> acceptNamesakes
-                else -> true
-            }
-        }
-    }
+    /** A catalogue identity must be credited by ID, including for collaborations. */
+    fun hasCatalogCredit(track: Track, artistId: String): Boolean =
+        track.artistId == artistId || artistId in track.creditedArtistIds
+
+    fun songsOf(artist: Artist, tracks: List<Track>): List<Track> =
+        tracks.filter { hasCatalogCredit(it, artist.id) }
 
     /** Karaoke, covers and tributes mention the artist but are performed by somebody else. */
     private fun isImitation(track: Track, artist: String): Boolean {
@@ -101,7 +90,9 @@ object ArtistFilter {
             if (wanted.isEmpty()) continue
             val exact = artists.filter { key(it.name) == wanted }.maxByOrNull { it.fanCount }
             if (exact != null) {
-                if (candidate == query && exact.fanCount < SMALL_ARTIST_FANS) return null
+                if (candidate == query && exact.fanCount < SMALL_ARTIST_FANS &&
+                    tracks.none { hasCatalogCredit(it, exact.id) }
+                ) return null
                 return exact
             }
         }
@@ -142,7 +133,6 @@ object ArtistFilter {
         "karaoke", "cover", "covers", "tribute", "tributo", "originally performed", "made famous",
         "in the style of", "al estilo de", "type beat",
     )
-    private const val NAMESAKE_MAX_FANS = 5_000L
     private val CHANNEL_SUFFIXES = listOf("topic", "vevo", "oficial", "official")
     private val FILLER_WORDS = setOf(
         "canciones", "cancion", "musica", "music", "songs", "de", "mix", "exitos", "grandes",

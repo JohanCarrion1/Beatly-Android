@@ -7,15 +7,7 @@ data class Artist(
     val pictureUrl: String? = null,
     val fanCount: Long = 0L,
     val albumCount: Int = 0,
-) {
-    /** Cosmetic "verified" flag: well-known artists (lots of fans) get the badge, like Spotify. */
-    val verified: Boolean
-        get() = fanCount >= VERIFIED_FAN_THRESHOLD
-
-    companion object {
-        const val VERIFIED_FAN_THRESHOLD = 100_000L
-    }
-}
+)
 
 /** An album as returned by the catalog (Deezer). */
 data class Album(

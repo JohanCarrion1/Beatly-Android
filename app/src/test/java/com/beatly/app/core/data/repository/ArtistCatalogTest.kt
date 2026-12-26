@@ -1,6 +1,10 @@
 package com.beatly.app.core.data.repository
 
+import com.beatly.app.core.data.remote.api.AppleMusicMetadataApi
+import com.beatly.app.core.data.remote.api.AppleRecording
+import com.beatly.app.core.data.remote.api.AppleTrackSearch
 import com.beatly.app.core.data.remote.api.DeezerApi
+import com.beatly.app.core.domain.model.Artist
 import com.beatly.app.core.data.remote.dto.*
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
@@ -53,7 +57,7 @@ class ArtistCatalogTest {
         assertEquals(listOf("Jaque Mate"), repository.artistSongs("7").map { it.title })
     }
 
-    @Test fun profileKeepsTheSongsThatOnlyTheNameSearchFinds() = runTest {
+    @Test fun profileKeepsConfirmedCollaborationsFromNameSearch() = runTest {
         val repository = DeezerCatalogRepositoryImpl(api { method, args -> when (method) {
             "artist" -> DeezerArtistFullDto(id = 7, name = "Adrián Campos")
             "artistTop" -> DeezerTrackListResponse(listOf(
@@ -64,10 +68,48 @@ class ArtistCatalogTest {
                 DeezerTrackDto(id = 2, title = "Jaque Mate", artist = DeezerArtistDto(8, "Adrian Campos"), rank = 5),
                 DeezerTrackDto(id = 3, title = "Contigo (feat. Adrián Campos)", artist = DeezerArtistDto(9, "Otra"), rank = 3),
                 DeezerTrackDto(id = 4, title = "Adrián Campos", artist = DeezerArtistDto(10, "Alguien Más")),
+                DeezerTrackDto(id = 5, title = "Otra (feat. Adrián Campos)", artist = DeezerArtistDto(10, "Alguien Más")),
             ))
+            "track" -> if (args[0] == "3") {
+                DeezerTrackDto(id = 3, contributors = listOf(DeezerArtistDto(7, "Adrián Campos")))
+            } else {
+                DeezerTrackDto(id = 5, contributors = listOf(DeezerArtistDto(8, "Adrian Campos")))
+            }
             else -> error(method)
         } })
-        assertEquals(listOf("1", "2", "3").map { "deezer:$it" }, repository.artistSongs("7").map { it.id })
+        assertEquals(listOf("deezer:1", "deezer:3"), repository.artistSongs("7").map { it.id })
+    }
+
+    @Test fun independentRecordingCreditsRemoveNamesakesEvenWhenThePrimaryCatalogueMisfilesThem() = runTest {
+        val profile = Artist("7", "Adrián Campos")
+        val titles = listOf(
+            "Jaque Mate" to 188, "Sabe Mejor" to 147, "Porque Te Quiero" to 160,
+            "On Hold, Hold on" to 121, "Existential Rush" to 71, "Nuevo Lanzamiento" to 170,
+        )
+        val rows = titles.mapIndexed { index, (title, seconds) ->
+            DeezerTrackDto(index.toLong() + 1L, title, seconds, artist = DeezerArtistDto(7, profile.name))
+        }
+        val apple = object : AppleMusicMetadataApi {
+            override suspend fun searchArtistTracks(artist: String, country: String): AppleTrackSearch =
+                AppleTrackSearch(titles.take(5).mapIndexed { index, (title, seconds) ->
+                    val isNamesake = index >= 3
+                    AppleRecording(
+                        if (isNamesake) 1715168849L else 1259751636L,
+                        if (isNamesake) "Adrian Campos" else profile.name,
+                        title, seconds * 1_000L,
+                    )
+                })
+        }
+        val repository = DeezerCatalogRepositoryImpl(api { method, _ -> when (method) {
+            "artist" -> DeezerArtistFullDto(id = 7L, name = profile.name)
+            "artistTop" -> DeezerTrackListResponse(rows)
+            "artistAlbums" -> DeezerAlbumListResponse(total = 0)
+            "search" -> DeezerSearchResponse(rows)
+            else -> error(method)
+        } }, apple)
+        val expected = listOf("Jaque Mate", "Sabe Mejor", "Porque Te Quiero", "Nuevo Lanzamiento")
+        assertEquals(expected, repository.artistHighlights(profile).map { it.title })
+        assertEquals(expected, repository.artistSongs(profile.id).map { it.title })
     }
 
     @Test fun failingLaterPageDoesNotEraseEarlierReleases() = runTest {

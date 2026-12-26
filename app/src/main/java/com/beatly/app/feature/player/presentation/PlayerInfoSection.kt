@@ -12,6 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.beatly.app.core.designsystem.*
+import com.beatly.app.core.designsystem.component.ArtistPortrait
 import com.beatly.app.core.designsystem.component.ArtworkImage
 import com.beatly.app.core.designsystem.component.TrackListItem
 import com.beatly.app.core.domain.model.Track
@@ -72,7 +73,7 @@ fun PlayerInfoSection(
             Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
                 Column {
                     Box(Modifier.fillMaxWidth().aspectRatio(1.6f)) {
-                        ArtworkImage(artist.pictureUrl, artist.name, Modifier.fillMaxSize(), cornerRadius = 0.dp)
+                        ArtistPortrait(artist, Modifier.fillMaxSize(), cornerRadius = 0.dp)
                         Text("Acerca del artista", Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
                     }

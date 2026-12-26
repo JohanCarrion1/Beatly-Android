@@ -18,6 +18,7 @@ import com.beatly.app.core.data.remote.api.PipedApi
 import com.beatly.app.core.data.remote.api.PixabayApi
 import com.beatly.app.core.data.remote.api.UppbeatApi
 import com.beatly.app.core.data.repository.DeezerCatalogRepositoryImpl
+import com.beatly.app.core.data.remote.api.AppleMusicMetadataApi
 import com.beatly.app.core.data.repository.MusicRepositoryImpl
 import com.beatly.app.core.data.source.ArchiveSource
 import com.beatly.app.core.data.source.AudiusSource
@@ -129,8 +130,12 @@ val networkModule = module {
         retrofit(NetworkConstants.DEEZER_BASE_URL, get(), get()).create(DeezerApi::class.java)
     }
 
+    single {
+        retrofit("https://itunes.apple.com/", get(), get()).create(AppleMusicMetadataApi::class.java)
+    }
+
     single<CatalogRepository> {
-        DeezerCatalogRepositoryImpl(get(named("deezerApi")))
+        DeezerCatalogRepositoryImpl(get(named("deezerApi")), get(), get<NewPipeSource>()::artistPortrait)
     }
 
     single(named("archiveApi")) {

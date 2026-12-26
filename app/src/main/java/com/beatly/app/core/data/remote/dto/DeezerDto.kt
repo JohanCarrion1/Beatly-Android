@@ -22,6 +22,7 @@ data class DeezerTrackDto(
     @SerialName("preview") val preview: String? = null,
     @SerialName("artist") val artist: DeezerArtistDto? = null,
     @SerialName("album") val album: DeezerAlbumDto? = null,
+    @SerialName("contributors") val contributors: List<DeezerArtistDto>? = null,
 )
 
 @Serializable

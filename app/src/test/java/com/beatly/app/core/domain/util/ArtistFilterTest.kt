@@ -34,15 +34,15 @@ class ArtistFilterTest {
         assertTrue(ArtistFilter.belongsTo(track("Cover Drive"), "Cover Drive"))
     }
 
-    @Test fun namesakesOnlyCountForLittleKnownArtists() {
+    @Test fun namesakesNeverCountForTheWrongProfile() {
         val songs = listOf(
             track("Morat", "Own", artistId = "1"),
             track("Morat", "Namesake", artistId = "2"),
-            track("Morat & Juanes", "Together", artistId = "3"),
+            track("Juanes", "Together", artistId = "3").copy(creditedArtistIds = setOf("1", "3")),
         )
         val famous = ArtistFilter.songsOf(Artist("1", "Morat", fanCount = 2_000_000), songs)
         assertEquals(listOf("Own", "Together"), famous.map { it.title })
-        assertEquals(3, ArtistFilter.songsOf(Artist("1", "Morat", fanCount = 40), songs).size)
+        assertEquals(listOf("Own", "Together"), ArtistFilter.songsOf(Artist("1", "Morat", fanCount = 40), songs).map { it.title })
     }
 
     @Test fun channelNamesLeadToTheCatalogueArtist() {
@@ -55,6 +55,12 @@ class ArtistFilterTest {
         val artists = listOf(Artist("1", "Grupo 5", fanCount = 50), Artist("2", "Grupo 5", fanCount = 90_000))
         assertEquals("2", ArtistFilter.artistForQuery("grupo 5", artists, emptyList())?.id)
         assertEquals("2", ArtistFilter.artistForQuery("canciones de Grupo 5", artists, emptyList())?.id)
+    }
+
+    @Test fun exactArtistNameDoesNotRequireAHighFollowerCount() {
+        val artist = Artist("1", "Adrián Campos", fanCount = 530)
+        val evidence = listOf(track("Adrián Campos", "Jaque Mate", artistId = artist.id))
+        assertEquals(artist, ArtistFilter.artistForQuery("adrian campos", listOf(artist), evidence))
     }
 
     @Test fun songSearchesAreNotTurnedIntoArtistPages() {

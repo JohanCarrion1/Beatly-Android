@@ -1,6 +1,8 @@
 package com.beatly.app.core.data.repository
 
+import com.beatly.app.core.data.remote.api.AppleMusicMetadataApi
 import com.beatly.app.core.data.remote.api.DeezerApi
+import com.beatly.app.core.data.remote.api.AppleRecording
 import com.beatly.app.core.data.remote.dto.DeezerAlbumFullDto
 import com.beatly.app.core.data.remote.dto.DeezerArtistFullDto
 import com.beatly.app.core.data.remote.dto.DeezerPlaylistDto
@@ -21,20 +23,28 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Locale
 
 /**
  * Deezer-backed catalog browsing (artists, albums, playlists). Deezer's public API needs no key and
  * returns clean high-resolution artwork, which makes it the best metadata source for the
  * Spotify-style browsing screens. Playable audio is still resolved later via [MusicRepository].
  */
-class DeezerCatalogRepositoryImpl(
+internal class DeezerCatalogRepositoryImpl(
     private val api: DeezerApi,
+    private val apple: AppleMusicMetadataApi? = null,
+    channelPortrait: suspend (Artist, List<Track>) -> String? = { _, _ -> null },
 ) : CatalogRepository {
+    private val portraits = ArtistPortraits(channelPortrait)
+    private val appleRecordings = LinkedHashMap<String, Pair<Long, List<AppleRecording>>>()
+    private val albumRequests = Semaphore(ALBUM_FETCH_CONCURRENCY)
+
 
     override suspend fun searchArtists(query: String, page: Int): List<Artist> =
-        runCatching {
+        networkResult {
             api.searchArtists(query.trim(), PAGE_SIZE, offset(page)).data.mapNotNull { it.toArtist() }
-        }.getOrDefault(emptyList())
+        }.orEmpty()
 
     override suspend fun searchAlbums(query: String, page: Int): List<Album> =
         runCatching {
@@ -64,76 +74,128 @@ class DeezerCatalogRepositoryImpl(
     private fun trackOffset(page: Int): Int? = (((page.coerceAtLeast(1)) - 1) * TRACK_SEARCH_SIZE).takeIf { it > 0 }
 
     override suspend fun artist(artistId: String): Artist? =
-        runCatching { api.artist(artistId).toArtist() }.getOrNull()
+        networkResult { api.artist(artistId).toArtist()?.takeIf { it.id == artistId } }
 
     override suspend fun artistTopTracks(artistId: String): List<Track> =
-        runCatching {
+        networkResult {
             api.artistTop(artistId, TOP_TRACKS_LIMIT).data.mapNotNull { it.toTrack() }
-        }.getOrDefault(emptyList())
+                .filter { ArtistFilter.hasCatalogCredit(it, artistId) }
+        }.orEmpty()
+
+    override suspend fun artistHighlights(artist: Artist): List<Track> {
+        val top = artistTopTracks(artist.id)
+        val identity = recordingIdentity(artist, top)
+        return top.filterNot { identity?.conflictsWith(it) == true }
+            .distinctBy { TrackMatcher.dedupeKey(it.title, "") }
+    }
+
+    override suspend fun artistPortrait(artist: Artist): String? = portraits.resolve(
+        artist,
+        popular = { artistHighlights(artist) },
+        releases = {
+            networkResult {
+                api.artistAlbums(artist.id, ALBUMS_PAGE_SIZE).data.mapNotNull { it.toAlbum() }
+            }.orEmpty()
+        },
+    )
 
     override suspend fun artistAlbums(artistId: String): List<Album> =
-        runCatching {
+        networkResult {
             buildList {
                 var page = 0
                 var total: Int? = null
                 do {
-                    val response = runCatching { api.artistAlbums(artistId, ALBUMS_PAGE_SIZE, page * ALBUMS_PAGE_SIZE) }
-                        .getOrNull() ?: break
+                    val response = networkResult { api.artistAlbums(artistId, ALBUMS_PAGE_SIZE, page * ALBUMS_PAGE_SIZE) }
+                        ?: break
                     if (total == null) total = response.total
-                    addAll(response.data.mapNotNull { it.toAlbum()?.copy(artistId = artistId) })
+                    addAll(response.data.mapNotNull { dto ->
+                        dto.toAlbum()?.takeIf { it.artistId == null || it.artistId == artistId }?.copy(artistId = artistId)
+                    })
                     page += 1
                 } while (response.data.isNotEmpty() && page < ALBUMS_MAX_PAGES &&
                     (total == null || size < total!!))
             }.distinctBy { it.id }
-        }.getOrDefault(emptyList())
+        }.orEmpty()
 
     override suspend fun artistRelated(artistId: String): List<Artist> =
         runCatching {
             api.artistRelated(artistId, RELATED_LIMIT).data.mapNotNull { it.toArtist() }
         }.getOrDefault(emptyList())
 
-    override suspend fun artistSongs(artistId: String): List<Track> {
-        // TODAS las canciones: el "top" de Deezer solo trae ~20 y los artistas chicos ni
-        // siquiera lo tienen, así que la lista SIEMPRE se arma con el top + TODOS sus
-        // lanzamientos propios (álbumes y singles), deduplicada y ordenada por popularidad.
-        val top = artistTopTracks(artistId)
-        val releases = artistAlbums(artistId)
-            .filter { it.artistId == artistId }
-
-
-        val fromAlbums = coroutineScope {
-            val semaphore = Semaphore(ALBUM_FETCH_CONCURRENCY)
-            releases.map { album ->
-                async {
-                    semaphore.withPermit {
-                        trackPages { index -> api.albumTracks(album.id, TRACKS_LIMIT, index).data }
-                            .filter { it.artist?.id?.toString() == artistId }
-                            .mapNotNull {
-                                it.toTrack()?.copy(artworkUrl = album.coverUrl, album = album.title, albumId = album.id)
-                            }
-                    }
+    override suspend fun artistSongs(artistId: String): List<Track> = coroutineScope {
+        val profile = async { artist(artistId) }
+        val top = async { artistTopTracks(artistId) }
+        val fromReleases = async { artistAlbums(artistId).map { release ->
+            async {
+                albumRequests.withPermit {
+                    trackPages { index -> api.albumTracks(release.id, TRACKS_LIMIT, index).data }
+                        .mapNotNull { row -> row.toTrack() }
+                        .filter { ArtistFilter.hasCatalogCredit(it, artistId) }
+                        .map { track ->
+                            track.copy(
+                                artworkUrl = release.coverUrl ?: track.artworkUrl,
+                                album = release.title,
+                                albumId = release.id,
+                            )
+                        }
                 }
-            }.awaitAll()
-        }.flatten()
+            }
+        }.awaitAll().flatten() }
 
-        // Dedupe por TÍTULO normalizado (todas son del mismo artista): la misma canción suele
-        // repetirse en varios álbumes/compilados con el artista escrito distinto.
-        val searched = artist(artistId)?.let { songsByName(it) }.orEmpty()
-        return (top + fromAlbums + searched)
+        val artist = profile.await()
+        val popular = top.await()
+        val supplemented = async { artist?.let { songsByName(it) }.orEmpty() }
+        val releases = fromReleases.await()
+        val reference = popular + releases
+        val identity = artist?.let { recordingIdentity(it, reference.take(60)) }
+
+        (popular + (releases + supplemented.await()).sortedByDescending { it.popularity ?: 0L })
+            .filterNot { identity?.conflictsWith(it) == true }
             .distinctBy { TrackMatcher.dedupeKey(it.title, "") }
-            .distinctBy { it.id }
-            .sortedByDescending { it.popularity ?: 0L }
+            .distinctBy(Track::id)
     }
 
-    /**
-     * What the search screen finds by name. Many artists have songs filed under a second profile or
-     * credited as a collaboration, so the profile cannot rely on the artist id alone.
-     */
-    private suspend fun songsByName(artist: Artist): List<Track> {
-        val plain = artist.name.replace("\"", "")
-        val exact = trackPages { index -> api.search("artist:\"$plain\"", TRACKS_LIMIT, index).data }
-        val free = trackPages(NAME_SEARCH_PAGES) { index -> api.search(plain, TRACKS_LIMIT, index).data }
-        return ArtistFilter.songsOf(artist, (exact + free).mapNotNull { it.toTrack() })
+    /** A name search discovers candidates. A structured credit admits each one to the profile. */
+    private suspend fun songsByName(artist: Artist): List<Track> = coroutineScope {
+        val name = artist.name.replace("\"", "")
+        val exact = async { trackPages(NAME_SEARCH_PAGES) { index -> api.search("artist:\"$name\"", TRACKS_LIMIT, index).data } }
+        val plain = async { trackPages(NAME_SEARCH_PAGES) { index -> api.search(name, TRACKS_LIMIT, index).data } }
+        val candidates = (exact.await() + plain.await()).mapNotNull { it.toTrack() }.distinctBy(Track::id)
+        val credited = ArtistFilter.songsOf(artist, candidates)
+        val possibleCollaborations = candidates.asSequence()
+            .filter { !ArtistFilter.hasCatalogCredit(it, artist.id) && ArtistFilter.belongsTo(it, artist.name) }
+            .filter { ArtistFilter.key(it.artist) != ArtistFilter.key(artist.name) }
+            .take(COLLABORATION_LOOKUPS)
+            .toList()
+        val collaborations = possibleCollaborations.map { track ->
+            async {
+                albumRequests.withPermit {
+                    val full = this@DeezerCatalogRepositoryImpl.track(track.id.removePrefix("deezer:"))
+                    track.takeIf { full?.creditedArtistIds?.contains(artist.id) == true }
+                        ?.copy(creditedArtistIds = full?.creditedArtistIds.orEmpty())
+                }
+            }
+        }.awaitAll().filterNotNull()
+        credited + collaborations
+    }
+
+    private suspend fun recordingIdentity(artist: Artist, reference: List<Track>): ArtistRecordingIdentity? {
+        val api = apple ?: return null
+        if (reference.count { it.artistId == artist.id } < 2) return null
+        val key = ArtistFilter.key(artist.name)
+        val cached = synchronized(appleRecordings) { appleRecordings[key] }
+            ?.takeIf { it.first > System.currentTimeMillis() }
+        val recordings = cached?.second ?: withTimeoutOrNull(4_000) {
+            val country = Locale.getDefault().country.takeIf { it.length == 2 } ?: "US"
+            networkResult { api.searchArtistTracks(artist.name, country).results }.orEmpty()
+        }.orEmpty().also { result ->
+            if (result.isNotEmpty()) synchronized(appleRecordings) {
+                appleRecordings.remove(key)
+                appleRecordings[key] = (System.currentTimeMillis() + 3_600_000) to result
+                if (appleRecordings.size > 80) appleRecordings.remove(appleRecordings.keys.first())
+            }
+        }
+        return ArtistRecordingIdentity.match(artist, reference, recordings)
     }
 
     override suspend fun track(trackId: String): Track? =
@@ -168,7 +230,7 @@ class DeezerCatalogRepositoryImpl(
     ): List<DeezerTrackDto> {
         val result = LinkedHashMap<Long, DeezerTrackDto>()
         for (page in 0 until maxPages) {
-            val rows = runCatching { fetch(page * TRACKS_LIMIT) }.getOrNull() ?: break
+            val rows = networkResult { fetch(page * TRACKS_LIMIT) } ?: break
             val before = result.size
             rows.forEach { row -> row.id?.let { result[it] = row } }
             if (rows.size < TRACKS_LIMIT || result.size == before) break
@@ -239,6 +301,7 @@ class DeezerCatalogRepositoryImpl(
             previewOnly = true,
             artistId = artist?.id?.toString(),
             albumId = album?.id?.toString(),
+            creditedArtistIds = contributors.orEmpty().mapNotNullTo(mutableSetOf()) { it.id?.toString() },
         )
     }
 
@@ -253,5 +316,6 @@ class DeezerCatalogRepositoryImpl(
         const val TRACKS_LIMIT = 100
         const val ALBUM_FETCH_CONCURRENCY = 6
         const val NAME_SEARCH_PAGES = 3
+        const val COLLABORATION_LOOKUPS = 16
     }
 }

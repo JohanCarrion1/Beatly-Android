@@ -19,6 +19,8 @@ interface CatalogRepository {
 
     suspend fun artist(artistId: String): Artist?
     suspend fun artistTopTracks(artistId: String): List<Track>
+    suspend fun artistHighlights(artist: Artist): List<Track> = artistTopTracks(artist.id)
+    suspend fun artistPortrait(artist: Artist): String? = null
     suspend fun artistAlbums(artistId: String): List<Album>
     suspend fun artistRelated(artistId: String): List<Artist>
 

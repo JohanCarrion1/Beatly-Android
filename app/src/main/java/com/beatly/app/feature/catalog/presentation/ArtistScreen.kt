@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -48,14 +47,13 @@ import com.beatly.app.core.designsystem.Background
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.OnSurfaceVariant
 import com.beatly.app.core.designsystem.Primary
-import com.beatly.app.core.designsystem.component.ArtworkImage
+import com.beatly.app.core.designsystem.component.ArtistPortrait
 import com.beatly.app.core.designsystem.component.CircleButton
 import com.beatly.app.core.designsystem.component.PillButton
 import com.beatly.app.core.designsystem.component.EmptyState
 import com.beatly.app.core.designsystem.component.FollowButton
 import com.beatly.app.core.designsystem.component.SectionHeader
 import com.beatly.app.core.designsystem.component.TrackListItem
-import com.beatly.app.core.designsystem.component.VerifiedBadge
 import com.beatly.app.core.domain.model.Artist
 import com.beatly.app.core.domain.model.formatFans
 import com.beatly.app.feature.home.presentation.TrackCard
@@ -102,6 +100,7 @@ fun ArtistScreen(
                     ArtistHeader(
                         artist = artist,
                         following = following,
+                        hasSongs = state.topTracks.isNotEmpty(),
                         onToggleFollow = { following = !following },
                         onPlay = { viewModel.playAll(state.topTracks) },
                         onShuffle = { viewModel.shuffleAll(state.topTracks) },
@@ -111,7 +110,7 @@ fun ArtistScreen(
                 if (state.topTracks.isNotEmpty()) {
                     item(key = "popular-header") {
                         SectionHeader(
-                            title = "Canciones",
+                            title = if (showAllSongs) "Canciones" else "Canciones populares",
                             modifier = Modifier.padding(
                                 horizontal = Dimens.SpaceMd,
                                 vertical = Dimens.SpaceSm,
@@ -157,11 +156,22 @@ fun ArtistScreen(
                                 modifier = Modifier.size(20.dp),
                             )
                             Text(
-                                text = "Cargando todas sus canciones…",
+                                text = "Buscando canciones del artista…",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = OnSurfaceVariant,
                             )
                         }
+                    }
+                }
+
+                if (state.topTracks.isEmpty() && !state.isLoadingSongs) {
+                    item(key = "empty-songs") {
+                        Text(
+                            "Aún no encontramos canciones con créditos confirmados.",
+                            modifier = Modifier.padding(Dimens.SpaceMd),
+                            color = OnSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
                     }
                 }
 
@@ -243,6 +253,7 @@ fun ArtistScreen(
 private fun ArtistHeader(
     artist: Artist,
     following: Boolean,
+    hasSongs: Boolean,
     onToggleFollow: () -> Unit,
     onPlay: () -> Unit = {},
     onShuffle: () -> Unit = {},
@@ -256,13 +267,11 @@ private fun ArtistHeader(
             modifier = Modifier.fillMaxWidth().height(360.dp),
             contentAlignment = Alignment.BottomStart,
         ) {
-            ArtworkImage(
-                url = artist.pictureUrl,
-                contentDescription = artist.name,
+            ArtistPortrait(
+                artist = artist,
                 modifier = Modifier.fillMaxSize(),
                 cornerRadius = 0.dp,
                 iconSize = Dimens.IconLg,
-                seed = artist.name,
             )
             Box(
                 modifier = Modifier.fillMaxSize().background(
@@ -280,10 +289,6 @@ private fun ArtistHeader(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (artist.verified) {
-                        Spacer(Modifier.width(Dimens.SpaceSm))
-                        VerifiedBadge(size = 18.dp)
-                    }
                 }
                 if (artist.fanCount > 0) {
                     Text(
@@ -301,8 +306,10 @@ private fun ArtistHeader(
         ) {
             FollowButton(following = following, onToggle = onToggleFollow)
             Spacer(Modifier.weight(1f))
-            CircleButton(Icons.Filled.Shuffle, "Aleatorio", onShuffle)
-            CircleButton(Icons.Filled.PlayArrow, "Reproducir", onPlay, size = 56.dp, filled = true)
+            if (hasSongs) {
+                CircleButton(Icons.Filled.Shuffle, "Aleatorio", onShuffle)
+                CircleButton(Icons.Filled.PlayArrow, "Reproducir", onPlay, size = 56.dp, filled = true)
+            }
         }
     }
 }

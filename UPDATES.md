@@ -1,7 +1,7 @@
 # Versiones y actualizaciones de Mellow
 
-La versión actual es **1.1.42** (código Android **43**). Mantiene el paquete
-`com.beatly.app` y la firma de compatibilidad de **1.1.41**.
+La versión actual es **1.1.43** (código Android **44**). Mantiene el paquete
+`com.beatly.app` y la firma de compatibilidad de **1.1.42**.
 `version.properties` es la fuente de versión para Gradle y Actions.
 
 Para preparar cada versión siguiente:
@@ -12,6 +12,12 @@ python3 scripts/version.py --bump
 
 El comando incrementa el último número y el código Android juntos. Volver a
 compilar el mismo código no cambia de versión.
+
+## 1.1.43
+
+- La búsqueda y el perfil de artista usan identificadores y créditos de catálogo. Una segunda fuente puede identificar grabaciones mal atribuidas a un homónimo.
+- La foto del artista se coteja con las portadas de su discografía. Mellow recurre al avatar de un canal con canciones coincidentes cuando encuentra una portada en lugar del retrato.
+- Los nombres exactos también destacan a artistas con pocos seguidores y las colaboraciones se muestran cuando el catálogo confirma el crédito.
 
 ## 1.1.42
 

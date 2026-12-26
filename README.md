@@ -4,7 +4,7 @@
 
 Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir música, con reproductor completo, cola, playlists, "Me gusta", biblioteca y descargas para reproducción offline.
 
-**Mellow 1.1.42** reorganiza Ajustes y adapta los colores del reproductor a la portada. El APK firmado se descarga desde la compilación de esta versión. [GitHub Actions](https://github.com/JohanCarrion1/Mellow_11/actions/workflows/build-apk.yml?query=branch%3Acodex%2Fmellow-settings-1.1.42)
+**Mellow 1.1.43** mejora la búsqueda por identidad de artista y distingue las fotos de perfil de las portadas de los lanzamientos. [GitHub Actions](https://github.com/JohanCarrion1/Mellow_11/actions/workflows/build-apk.yml?query=branch%3Acodex%2Fmellow-artists-1.1.43)
 
 La secuencia de versiones y la configuración de firma permanente están documentadas en [UPDATES.md](UPDATES.md).
 

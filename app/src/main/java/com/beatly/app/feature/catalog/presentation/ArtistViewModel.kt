@@ -12,6 +12,8 @@ import com.beatly.app.core.domain.util.ArtistFilter
 import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.domain.util.networkResult
 import com.beatly.app.core.player.PlayerConnection
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,73 +42,48 @@ class ArtistViewModel(
     val uiState: StateFlow<ArtistUiState> = _uiState.asStateFlow()
 
     private var loadedId: String? = null
+    private var loadJob: Job? = null
 
     fun load(artistId: String) {
         if (loadedId == artistId) return
         loadedId = artistId
+        loadJob?.cancel()
         _uiState.value = ArtistUiState(isLoading = true)
 
-        viewModelScope.launch {
-            val artist = runCatching { catalogRepository.artist(artistId) }.getOrNull()
-            // Popular songs first so the page opens fast; the full discography follows.
-            val popular = networkResult { catalogRepository.artistTopTracks(artistId) }.orEmpty()
-            if (loadedId != artistId) return@launch
-            var first = popular
-            if (artist != null) {
-                if (popular.isNotEmpty()) showSongs(artist, popular)
-                // The same matches the search screen shows, so the profile never looks emptier.
-                val found = networkResult { catalogRepository.searchTracks(artist.name) }.orEmpty()
-                val matches = ArtistFilter.songsOf(artist, found)
-                if (loadedId != artistId) return@launch
-                first = merge(popular, matches)
-                showSongs(artist, first)
+        loadJob = viewModelScope.launch {
+            val artist = networkResult { catalogRepository.artist(artistId) }
+            if (artist == null) {
+                loadedId = null
+                _uiState.value = ArtistUiState(error = "No se pudo cargar el artista")
+                return@launch
             }
-            val everything = networkResult { catalogRepository.artistSongs(artistId) }.orEmpty()
-            val topTracks = merge(first, everything)
-            val albums = runCatching { catalogRepository.artistAlbums(artistId) }
-                .getOrDefault(emptyList())
-            val related = runCatching { catalogRepository.artistRelated(artistId) }
-                .getOrDefault(emptyList())
-
-            if (loadedId != artistId) return@launch
-            _uiState.update {
-                it.copy(
-                    isLoading = false,
-                    isLoadingSongs = false,
-                    artist = artist,
-                    topTracks = topTracks,
-                    albums = albums,
-                    related = related,
-                    error = if (artist == null) "No se pudo cargar el artista" else null,
-                )
-            }
-
-            loadVideos(artist?.name)
+            _uiState.value = ArtistUiState(artist = artist, isLoadingSongs = true)
+            val songs = async { networkResult { catalogRepository.artistSongs(artistId) }.orEmpty() }
+            val releases = async { networkResult { catalogRepository.artistAlbums(artistId) }.orEmpty() }
+            val related = async { networkResult { catalogRepository.artistRelated(artistId) }.orEmpty() }
+            val popular = networkResult { catalogRepository.artistHighlights(artist) }.orEmpty()
+            _uiState.update { it.copy(topTracks = popular) }
+            val confirmed = songs.await().ifEmpty { popular }
+            _uiState.update { it.copy(topTracks = confirmed, isLoadingSongs = false) }
+            val videos = async { findVideos(artist, confirmed) }
+            val albums = releases.await()
+            val artists = related.await()
+            _uiState.update { it.copy(albums = albums, related = artists) }
+            val matchingVideos = videos.await()
+            _uiState.update { it.copy(videos = matchingVideos) }
         }
     }
 
-    private fun showSongs(artist: Artist, songs: List<Track>) {
-        _uiState.update {
-            it.copy(isLoading = false, isLoadingSongs = true, artist = artist, topTracks = songs)
-        }
-    }
-
-    private fun merge(first: List<Track>, more: List<Track>): List<Track> =
-        (first + more).distinctBy { TrackMatcher.dedupeKey(it.title, "") }.distinctBy { it.id }
-
-    /** Best-effort music videos via the YouTube sources; hidden when nothing comes back. */
-    private fun loadVideos(artistName: String?) {
-        if (artistName.isNullOrBlank()) return
-        viewModelScope.launch {
-            val results = runCatching { musicRepository.search("$artistName video") }
-                .getOrDefault(emptyList())
-            val videos = results
-                .filter { it.source == TrackSource.INVIDIOUS && ArtistFilter.belongsTo(it, artistName) }
-                .take(MAX_VIDEOS)
-            if (videos.isNotEmpty()) {
-                _uiState.update { it.copy(videos = videos) }
-            }
-        }
+    private suspend fun findVideos(artist: Artist, songs: List<Track>): List<Track> {
+        if (songs.isEmpty()) return emptyList()
+        val results = networkResult { musicRepository.search("${artist.name} video") }.orEmpty()
+        return results.asSequence().filter { video ->
+            video.source == TrackSource.INVIDIOUS && ArtistFilter.belongsTo(video, artist.name) &&
+                songs.any { song ->
+                    TrackMatcher.isMatch(song.title, video.title, song.artist, video.artist) &&
+                        TrackMatcher.acceptsDuration(song.durationSeconds, video.durationSeconds, song.artist, video.artist)
+                }
+        }.distinctBy(Track::id).take(MAX_VIDEOS).toList()
     }
 
     /** All of the artist's songs play, starting at [track], before anything else is added. */

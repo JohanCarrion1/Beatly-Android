@@ -35,10 +35,10 @@ import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.OnSurfaceVariant
 import com.beatly.app.core.designsystem.Surface
 import com.beatly.app.core.designsystem.component.ArtworkImage
+import com.beatly.app.core.designsystem.component.ArtistPortrait
 import com.beatly.app.core.designsystem.component.FollowButton
 import com.beatly.app.core.designsystem.component.PillButton
 import com.beatly.app.core.designsystem.component.SectionHeader
-import com.beatly.app.core.designsystem.component.VerifiedBadge
 import com.beatly.app.core.domain.model.Album
 import com.beatly.app.core.domain.model.Artist
 import com.beatly.app.core.domain.model.CatalogPlaylist
@@ -53,6 +53,7 @@ fun ArtistHeroCard(
     onArtistClick: () -> Unit,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
+    hasSongs: Boolean,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -65,13 +66,11 @@ fun ArtistHeroCard(
             .padding(Dimens.SpaceMd),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ArtworkImage(
-                url = artist.pictureUrl,
-                contentDescription = artist.name,
+            ArtistPortrait(
+                artist = artist,
                 modifier = Modifier.size(72.dp),
                 cornerRadius = 36.dp,
                 iconSize = Dimens.IconLg,
-                seed = artist.name,
             )
             Spacer(Modifier.width(Dimens.SpaceMd))
             Column {
@@ -85,10 +84,6 @@ fun ArtistHeroCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (artist.verified) {
-                        Spacer(Modifier.width(Dimens.SpaceXs))
-                        VerifiedBadge()
-                    }
                 }
                 Text(
                     text = if (artist.fanCount > 0L) "Artista • ${formatFans(artist.fanCount)}" else "Artista",
@@ -98,10 +93,12 @@ fun ArtistHeroCard(
                 )
             }
         }
-        Spacer(Modifier.height(Dimens.SpaceMd))
-        Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm)) {
-            PillButton("Reproducir", onPlay, Modifier.weight(1f), Icons.Filled.PlayArrow, filled = true)
-            PillButton("Aleatorio", onShuffle, Modifier.weight(1f), Icons.Filled.Shuffle, outlined = true)
+        if (hasSongs) {
+            Spacer(Modifier.height(Dimens.SpaceMd))
+            Row(horizontalArrangement = Arrangement.spacedBy(Dimens.SpaceSm)) {
+                PillButton("Reproducir", onPlay, Modifier.weight(1f), Icons.Filled.PlayArrow, filled = true)
+                PillButton("Aleatorio", onShuffle, Modifier.weight(1f), Icons.Filled.Shuffle, outlined = true)
+            }
         }
     }
 }
@@ -145,13 +142,11 @@ fun ArtistCard(
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        ArtworkImage(
-            url = artist.pictureUrl,
-            contentDescription = artist.name,
+        ArtistPortrait(
+            artist = artist,
             modifier = Modifier.size(CARD_WIDTH),
             cornerRadius = CARD_WIDTH / 2,
             iconSize = Dimens.IconLg,
-            seed = artist.name,
         )
         Spacer(Modifier.height(Dimens.SpaceSm))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -162,10 +157,6 @@ fun ArtistCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (artist.verified) {
-                Spacer(Modifier.width(Dimens.SpaceXs))
-                VerifiedBadge()
-            }
         }
         Text(
             text = "Artista",

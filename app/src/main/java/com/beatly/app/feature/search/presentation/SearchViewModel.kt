@@ -206,14 +206,14 @@ class SearchViewModel(
                 val playlists = async { networkResult { catalogRepository.searchPlaylists(query, 1) }.orEmpty() }
 
                 val catalogTracks = catalog.await()
+                val foundArtists = artists.await()
                 val earlySongs = rankSongs(query, catalogTracks)
-                if (earlySongs.isNotEmpty()) {
+                if (earlySongs.isNotEmpty() && ArtistFilter.artistForQuery(query, foundArtists, earlySongs) == null) {
                     _uiState.update { state ->
                         if (state.query != query) return@update state
                         state.copy(tracks = earlySongs, isLoading = false, isLoadingMore = true)
                     }
                 }
-                val foundArtists = artists.await()
                 val results = sources.await()
                 val merged = rankSongs(query, catalogTracks + results)
                 val foundAlbums = albums.await()
@@ -221,7 +221,7 @@ class SearchViewModel(
                 // Song results from every provider count before an artist can take over the page.
                 val hero = ArtistFilter.artistForQuery(query, foundArtists, merged)
                 if (hero != null) {
-                    showArtist(query, hero, foundArtists, catalogTracks, foundAlbums, foundPlaylists, results)
+                    showArtist(query, hero, foundArtists, foundAlbums, foundPlaylists)
                 } else {
                     val wanted = ArtistFilter.key(query)
                     val byName = merged.filter { ArtistFilter.key(it.artist.removeSuffix(" - Topic")) == wanted }
@@ -258,21 +258,15 @@ class SearchViewModel(
     }
 
     /**
-     * Artist search: ONLY songs performed by that artist, first the popular ones and then the
-     * whole discography. The generic sources are used only when the catalogue has nothing.
+     * Artist search shares the catalogue credits used on the artist's own page.
      */
     private suspend fun showArtist(
         query: String,
         hero: Artist,
         artists: List<Artist>,
-        catalogTracks: List<Track>,
         albums: List<Album>,
         playlists: List<CatalogPlaylist>,
-        otherSources: List<Track>,
     ) {
-        val top = networkResult { catalogRepository.artistTopTracks(hero.id) }.orEmpty()
-        val first = (top + ArtistFilter.songsOf(hero, catalogTracks))
-            .distinctBy { TrackMatcher.dedupeKey(it.title, "") }
         _uiState.update {
             if (it.query != query) return@update it
             it.copy(
@@ -280,22 +274,26 @@ class SearchViewModel(
                 // Blocks pagination while the discography is on its way.
                 isLoadingMore = true,
                 endReached = true,
-                tracks = first,
-                heroSongs = first,
+                tracks = emptyList(),
+                heroSongs = emptyList(),
                 heroArtist = hero,
-                artists = artists,
+                artists = SearchRanker.relevant(query, artists, Artist::name).ifEmpty { listOf(hero) },
                 albums = albums.filter { album -> album.artistId == hero.id },
                 playlists = playlists,
                 page = 1,
             )
         }
-        val everything = networkResult { catalogRepository.artistSongs(hero.id) }.orEmpty()
-        var songs = (first + everything).distinctBy { TrackMatcher.dedupeKey(it.title, "") }
-        if (songs.isEmpty()) {
-            songs = otherSources.filter { ArtistFilter.belongsTo(it, hero.name) }.distinctSongs()
+        supervisorScope {
+            val all = async { networkResult { catalogRepository.artistSongs(hero.id) }.orEmpty() }
+            val popular = networkResult { catalogRepository.artistHighlights(hero) }.orEmpty()
+            _uiState.update {
+                if (it.query != query) it else it.copy(tracks = popular, heroSongs = popular)
+            }
+            val songs = all.await().ifEmpty { popular }
+            _uiState.update {
+                if (it.query != query) it else it.copy(isLoadingMore = false, tracks = songs, heroSongs = songs)
+            }
         }
-        if (_uiState.value.query != query) return
-        _uiState.update { it.copy(isLoadingMore = false, tracks = songs, heroSongs = songs) }
     }
 
     private suspend fun runNextPage(query: String, page: Int) {

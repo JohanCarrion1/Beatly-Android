@@ -187,6 +187,7 @@ fun SearchScreen(
                         item(key = "hero-artist") {
                             ArtistHeroCard(
                                 artist = hero,
+                                hasSongs = uiState.heroSongs.isNotEmpty(),
                                 onArtistClick = { onArtistClick(hero.id) },
                                 onPlay = viewModel::playArtist,
                                 onShuffle = viewModel::shuffleArtist,
