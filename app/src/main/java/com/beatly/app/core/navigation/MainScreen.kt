@@ -193,7 +193,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
                             context.getString(
                                 R.string.app_share_message,
                                 appName,
-                                "https://github.com/JohanCarrion1/Beatly-Android/releases",
+                                "https://github.com/JohanCarrion1/Mellow_11/releases",
                             ),
                         )
                     }

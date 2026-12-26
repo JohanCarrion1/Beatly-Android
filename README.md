@@ -88,7 +88,7 @@ en el APK en `assets/licenses/`.
 Para obtener el código de una versión distribuida y el árbol completo de N-Zik:
 
 ```sh
-git clone --recurse-submodules --branch v1.1.37 https://github.com/JohanCarrion1/Beatly-Android.git
+git clone --recurse-submodules --branch v1.1.37 https://github.com/JohanCarrion1/Mellow_11.git
 ```
 
 El submódulo `vendor/n-zik` fija el código fuente original de N-Zik. Beatly
