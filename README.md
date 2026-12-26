@@ -1,15 +1,18 @@
 # Mellow
 
-La secuencia de versiones, configuración de firma
-permanente y validación de reproducción están documentadas en [UPDATES.md](UPDATES.md).
+<img src="app/src/main/res/drawable-nodpi/mellow_logo.webp" width="128" alt="Icono dorado de Mellow">
 
 Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir música, con reproductor completo, cola, playlists, "Me gusta", biblioteca y descargas para reproducción offline.
 
+**Mellow 1.1.39** incorpora el icono de cintas doradas y la interfaz de acento dorado. El APK firmado se descarga desde la compilación más reciente de esta rama. [GitHub Actions](https://github.com/JohanCarrion1/Mellow_11/actions/workflows/build-apk.yml?query=branch%3Acodex%2Fmellow-1.1.39)
+
+La secuencia de versiones y la configuración de firma permanente están documentadas en [UPDATES.md](UPDATES.md).
+
 ## Funcionalidades
 
-- **Autenticación local**: inicio de sesión obligatorio, validado contra credenciales de `.env`; sesión persistida con DataStore.
+- **Cuenta**: inicio de sesión y sincronización de la biblioteca desde los ajustes del perfil.
 - **Inicio (Descubrir)**: recomendaciones con "Reproducir todo".
-- **Búsqueda unificada**: resultados combinados de Pixabay y Uppbeat, sin exponer la fuente, con paginación infinita y debounce.
+- **Búsqueda unificada**: resultados de distintos catálogos, con prioridad para coincidencias de canción y artista y carga por páginas.
 - **Reproductor (Media3/ExoPlayer)**: servicio en primer plano, notificación de medios, mini-reproductor, pantalla completa, aleatorio, repetición y cola de reproducción visible (saltar/eliminar pistas).
 - **Persistencia de reproducción**: aleatorio, repetición y última cola se restauran al abrir la app (reanuda en pausa).
 - **Biblioteca**: pestañas de Me gusta, Playlists (crear/eliminar, detalle con añadir/quitar pistas) y Descargados.
@@ -68,7 +71,7 @@ Para generar un APK de producción, configura el entorno protegido `beatly-relea
 los secretos `BEATLY_RELEASE_KEYSTORE_B64`, `BEATLY_RELEASE_STORE_PASSWORD`,
 `BEATLY_RELEASE_KEY_ALIAS` y `BEATLY_RELEASE_KEY_PASSWORD`. Registra la huella pública de esa
 clave en la variable del entorno `BEATLY_RELEASE_CERTIFICATE_SHA256`. Ejecuta el flujo
-**Beatly - APK verificado** con `private_signing` activado desde una rama de confianza. Actions
+**Mellow - APK verificado** con `private_signing` activado desde una rama de confianza. Actions
 verifica la huella y entrega el APK de producción como artefacto para revisión.
 
 Una instalación con el certificado de depuración requiere una migración para pasar al certificado
@@ -81,7 +84,7 @@ Completo por fases (0–10): setup, diseño, red/datos, reproducción, bibliotec
 
 ## Código fuente y licencia
 
-Beatly se distribuye bajo [GPLv3](LICENSE). La integración utiliza
+Mellow se distribuye bajo [GPLv3](LICENSE). La integración utiliza
 [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.27.1). Los créditos se incluyen
 en el APK en `assets/licenses/`.
 
@@ -91,7 +94,7 @@ Para obtener el código de una versión distribuida y el árbol completo de N-Zi
 git clone --recurse-submodules --branch v1.1.37 https://github.com/JohanCarrion1/Mellow_11.git
 ```
 
-El submódulo `vendor/n-zik` fija el código fuente original de N-Zik. Beatly
+El submódulo `vendor/n-zik` fija el código fuente original de N-Zik. Mellow
 sigue compilándose con su proyecto Android. Esta versión integra el
 extractor NewPipe, búsqueda por enlaces de YouTube, importación de
 playlists públicas y CSV de N-Zik (canciones de YouTube),
