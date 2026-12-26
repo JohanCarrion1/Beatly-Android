@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -65,9 +66,9 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Image(
-                painter = painterResource(id = R.drawable.beatly_logo),
+                painter = painterResource(id = R.drawable.mellow_logo),
                 contentDescription = null,
-                modifier = Modifier.size(132.dp),
+                modifier = Modifier.size(132.dp).clip(RoundedCornerShape(Dimens.RadiusLg)),
             )
             Spacer(Modifier.height(Dimens.SpaceLg))
             Text(
@@ -77,7 +78,7 @@ fun LoginScreen(
             )
             Spacer(Modifier.height(Dimens.SpaceSm))
             Text(
-                text = "Accede a Beatly con tu cuenta",
+                text = stringResource(R.string.app_sign_in, stringResource(R.string.app_name)),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

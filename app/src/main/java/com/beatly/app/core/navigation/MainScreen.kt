@@ -31,6 +31,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.beatly.app.R
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -184,11 +185,19 @@ fun MainScreen(modifier: Modifier = Modifier) {
                 },
                 onShare = {
                     scope.launch { drawerState.close() }
+                    val appName = context.getString(R.string.app_name)
                     val share = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, "Beatly para Android\nhttps://github.com/JohanCarrion1/Beatly-Android/releases")
+                        putExtra(
+                            Intent.EXTRA_TEXT,
+                            context.getString(
+                                R.string.app_share_message,
+                                appName,
+                                "https://github.com/JohanCarrion1/Beatly-Android/releases",
+                            ),
+                        )
                     }
-                    context.startActivity(Intent.createChooser(share, "Compartir Beatly"))
+                    context.startActivity(Intent.createChooser(share, context.getString(R.string.app_share, appName)))
                 },
             )
         },

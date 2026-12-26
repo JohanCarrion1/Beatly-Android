@@ -31,6 +31,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import com.beatly.app.R
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -102,7 +104,7 @@ fun ProfileDrawer(
                 DrawerOption(Icons.Filled.BarChart, "Estadísticas de escucha", onOpenStats)
                 DrawerOption(Icons.Outlined.Notifications, "Notificaciones", onOpenNotifications)
                 DrawerOption(Icons.Outlined.Settings, "Configuración", onOpenSettings)
-                DrawerOption(Icons.Filled.Share, "Compartir Beatly", onShare)
+                DrawerOption(Icons.Filled.Share, stringResource(R.string.app_share, stringResource(R.string.app_name)), onShare)
             }
         }
     }

@@ -68,7 +68,7 @@ fun PlaylistDetailScreen(
             navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
             onNavigationClick = onBack,
             actions = {
-                TextButton(enabled = playlist != null, onClick = { savePlaylist.launch("playlist-beatly.json") }) {
+                TextButton(enabled = playlist != null, onClick = { savePlaylist.launch("playlist-mellow.json") }) {
                     Text("Guardar copia")
                 }
             },

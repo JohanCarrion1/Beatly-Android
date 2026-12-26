@@ -1,6 +1,6 @@
-# Beatly
+# Mellow
 
-Versión siguiente: **1.1.1**. La secuencia de versiones, configuración de firma
+La secuencia de versiones, configuración de firma
 permanente y validación de reproducción están documentadas en [UPDATES.md](UPDATES.md).
 
 Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir música, con reproductor completo, cola, playlists, "Me gusta", biblioteca y descargas para reproducción offline.
@@ -31,8 +31,8 @@ Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir músi
 
 ## Tema
 
-- Fondo oscuro puro `#121212`
-- Color principal `#1DB954`
+- Fondo oscuro cálido `#100D0B`
+- Acento dorado `#ECC16F`
 
 ## Requisitos
 
@@ -50,7 +50,7 @@ Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir músi
 ./gradlew :app:assembleDebug
 ```
 
-La conexión de YouTube requiere habilitar **YouTube Data API v3** en el proyecto de Google Cloud que registra el cliente OAuth de Android de Beatly. Registra `com.beatly.app` con la huella SHA-1 del certificado con que firmas el APK y habilita el alcance `https://www.googleapis.com/auth/youtube.readonly` en la pantalla de consentimiento. Si el proyecto está en pruebas, añade a sus usuarios de prueba. La API permite consultar las playlists que pone a disposición para la cuenta.
+La conexión de YouTube requiere habilitar **YouTube Data API v3** en el proyecto de Google Cloud que registra el cliente OAuth de Android de Mellow. Registra `com.beatly.app` con la huella SHA-1 del certificado con que firmas el APK y habilita el alcance `https://www.googleapis.com/auth/youtube.readonly` en la pantalla de consentimiento. Si el proyecto está en pruebas, añade a sus usuarios de prueba. La API permite consultar las playlists que pone a disposición para la cuenta.
 
 Release local minificado y sin firma por defecto:
 

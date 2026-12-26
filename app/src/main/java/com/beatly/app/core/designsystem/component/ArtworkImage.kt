@@ -27,7 +27,7 @@ import com.beatly.app.core.designsystem.OnBackground
 
 private val PLACEHOLDER_PALETTES = listOf(
     listOf(Color(0xFF7B1FA2), Color(0xFF311B92)),
-    listOf(Color(0xFF1DB954), Color(0xFF004D40)),
+    listOf(Color(0xFFAA7735), Color(0xFF492A19)),
     listOf(Color(0xFFE91E63), Color(0xFF880E4F)),
     listOf(Color(0xFF2196F3), Color(0xFF0D47A1)),
     listOf(Color(0xFFFF9800), Color(0xFFBF360C)),

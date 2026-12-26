@@ -294,7 +294,7 @@ fun LibraryScreen(
                     TextButton(
                         onClick = { chooseBackup.launch(arrayOf("application/json", "application/octet-stream")) },
                         enabled = !importState.importing,
-                    ) { Text("Restaurar copia de Beatly") }
+                    ) { Text("Restaurar copia de playlist") }
                 }
             },
             confirmButton = {

@@ -33,6 +33,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.beatly.app.core.designsystem.Dimens
+import com.beatly.app.core.designsystem.BarBackground
 import com.beatly.app.core.designsystem.Primary
 import com.beatly.app.core.designsystem.component.ArtworkImage
 import com.beatly.app.core.player.PlayerUiState
@@ -62,7 +63,7 @@ fun FloatingMiniPlayer(
         modifier = modifier
             .size(width = FloatingMiniPlayerWidth, height = FloatingMiniPlayerHeight)
             .clip(shape)
-            .background(Color(0xCC121212))
+            .background(BarBackground.copy(alpha = 0.8f))
             .border(1.dp, Primary, shape)
             .pointerInput(Unit) {
                 detectDragGestures { change, dragAmount ->

@@ -87,7 +87,7 @@ class LibraryViewModel(
                 } ?: return@networkResult null
                 playlistRepository.importPlaylist(name, tracks)
             }
-            _importState.value = if (saved == null) ImportState(error = "El archivo no es una copia de playlist de Beatly.")
+            _importState.value = if (saved == null) ImportState(error = "El archivo no es una copia de playlist válida.")
             else ImportState(playlistId = saved)
         }
     }

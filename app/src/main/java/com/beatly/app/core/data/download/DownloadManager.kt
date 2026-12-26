@@ -254,7 +254,7 @@ class DownloadManager internal constructor(
             }
             if (type == DownloadType.INTERNAL) {
                 scope.launch(Dispatchers.IO) { saveCover(track.copy(localUri = path)) }
-                return@coroutineScope "«${track.title}» disponible sin conexión en Beatly"
+                return@coroutineScope "«${track.title}» disponible sin conexión en la app"
             }
             if (embeddedCover) "MP3 con portada guardado en Música/Beatly"
             else "MP3 guardado en Música/Beatly. Portada no disponible"

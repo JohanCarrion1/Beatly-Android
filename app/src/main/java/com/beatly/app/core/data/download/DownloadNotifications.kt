@@ -22,7 +22,11 @@ internal class DownloadNotifications(private val context: Context) {
 
     init {
         system.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Descargas de Beatly", NotificationManager.IMPORTANCE_LOW),
+            NotificationChannel(
+                CHANNEL,
+                context.getString(R.string.app_download_notification, context.getString(R.string.app_name)),
+                NotificationManager.IMPORTANCE_LOW,
+            ),
         )
     }
 

@@ -44,7 +44,7 @@ fun DownloadTypeDialog(
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             DownloadOption(
                 icon = Icons.Outlined.Lock,
-                label = "Solo en Beatly",
+                label = "Solo en la app",
                 description = "Para escuchar sin conexión dentro de la app.",
                 accent = Secondary,
                 onClick = { onSelect(DownloadType.INTERNAL) },

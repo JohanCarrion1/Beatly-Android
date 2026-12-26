@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Beatly</string>
+    <string name="app_name">Mellow</string>
+    <string name="app_sign_in">Accede a %1$s con tu cuenta</string>
+    <string name="app_share">Compartir %1$s</string>
+    <string name="app_share_message">%1$s para Android\n%2$s</string>
+    <string name="app_download_notification">Descargas de %1$s</string>
 
     <string name="nav_home">Principal</string>
     <string name="nav_search">Buscar</string>

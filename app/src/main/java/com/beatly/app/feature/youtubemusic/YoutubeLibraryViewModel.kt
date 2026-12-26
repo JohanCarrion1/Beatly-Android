@@ -123,7 +123,7 @@ internal class YoutubeLibraryViewModel(
                 mutableState.update {
                     it.copy(error = when (status) {
                         401 -> "La conexión caducó. Conecta tu cuenta otra vez."
-                        403 -> "YouTube no autorizó el acceso. Comprueba la cuenta y la configuración de Beatly."
+                        403 -> "YouTube no autorizó el acceso. Comprueba la cuenta y la configuración de Mellow."
                         else -> "No se pudo cargar la biblioteca. Inténtalo de nuevo."
                     })
                 }

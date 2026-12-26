@@ -13,7 +13,7 @@
 
     <style name="Theme.Beatly.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/background</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/mellow_icon_foreground</item>
         <item name="postSplashScreenTheme">@style/Theme.Beatly</item>
     </style>
 

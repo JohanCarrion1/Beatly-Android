@@ -38,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import com.beatly.app.R
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.text.font.FontWeight
@@ -173,7 +175,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(Dimens.SpaceSm))
             Text("Calidad al descargar de YouTube", style = MaterialTheme.typography.bodyLarge)
             Text(
-                "Automática ahorra datos en conexiones medidas. Beatly reutiliza audio completo si ya está en caché.",
+                "Automática ahorra datos en conexiones medidas. La app reutiliza audio completo si ya está en caché.",
                 style = MaterialTheme.typography.bodySmall,
                 color = OnSurfaceVariant,
             )
@@ -262,7 +264,7 @@ fun SettingsScreen(
             title = "Acerca de",
             modifier = Modifier.padding(horizontal = Dimens.SpaceMd, vertical = Dimens.SpaceSm),
         )
-        InfoRow(label = "Aplicación", value = "Beatly")
+        InfoRow(label = "Aplicación", value = stringResource(R.string.app_name))
         InfoRow(label = "Versión", value = viewModel.appVersion)
 
         Spacer(Modifier.height(Dimens.SpaceXl))

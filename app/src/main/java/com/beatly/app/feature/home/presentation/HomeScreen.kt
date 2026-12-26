@@ -35,9 +35,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -181,15 +183,15 @@ private fun HomeHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Image(
-            painter = painterResource(R.drawable.beatly_logo),
+            painter = painterResource(R.drawable.mellow_logo),
             contentDescription = null,
-            modifier = Modifier.size(34.dp),
+            modifier = Modifier.size(34.dp).clip(MaterialTheme.shapes.small),
         )
         Text(
-            text = "Beatly",
+            text = stringResource(R.string.app_name),
             style = MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.ExtraBold,
-            color = Color.White,
+            color = Secondary,
             modifier = Modifier.padding(start = Dimens.SpaceSm).weight(1f),
         )
         IconButton(onClick = onOpenSearch) {
@@ -286,16 +288,16 @@ private fun androidx.compose.foundation.lazy.LazyListScope.homeFeed(
         val entries = listOf(
             LibraryEntry(
                 "Tus me gusta", "${likedTracks.size} canciones", Icons.Filled.Favorite,
-                listOf(Color(0xFF2365A2), Color(0xFF183C65)), onOpenLikes,
+                listOf(Color(0xFF805522), Color(0xFF3F2917)), onOpenLikes,
             ),
             LibraryEntry(
                 "Descargas", "Sin conexión", Icons.Filled.Download,
-                listOf(Color(0xFF206581), Color(0xFF183B59)), onOpenDownloads,
+                listOf(Color(0xFF735522), Color(0xFF322415)), onOpenDownloads,
             ),
         ) + playlists.take(10).map { playlist ->
             LibraryEntry(
                 playlist.name, "Tu playlist", Icons.AutoMirrored.Filled.PlaylistPlay,
-                listOf(Color(0xFF365D89), Color(0xFF253849)),
+                listOf(Color(0xFF664830), Color(0xFF33231B)),
             ) { onPlaylistClick(playlist.id) }
         }
         LibraryShelf(entries)
