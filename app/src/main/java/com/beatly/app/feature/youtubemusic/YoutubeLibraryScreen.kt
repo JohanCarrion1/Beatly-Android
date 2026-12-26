@@ -21,7 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.beatly.app.core.data.youtube.YOUTUBE_READONLY
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.component.ArtworkImage
 import com.beatly.app.core.designsystem.component.BeatlyTopBar
@@ -50,17 +51,48 @@ internal fun YoutubeLibraryScreen(viewModel: YoutubeLibraryViewModel, onBack: ()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val authorization = remember(context) { Identity.getAuthorizationClient(context) }
+    fun clearToken(token: String) = authorization.clearToken(ClearTokenRequest.builder().setToken(token).build())
+    fun openLink(url: String) {
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No hay una aplicación para abrir este enlace.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         val data = result.data
         if (result.resultCode != Activity.RESULT_OK || data == null) {
             viewModel.authorizationFailed(null)
         } else {
             try {
-                viewModel.authorize(authorization.getAuthorizationResultFromIntent(data).accessToken)
+                val grant = authorization.getAuthorizationResultFromIntent(data)
+                viewModel.authorize(grant.accessToken, grant.grantedScopes.orEmpty())
             } catch (_: ApiException) {
                 viewModel.authorizationFailed("No se pudo completar la autorización de Google.")
             }
         }
+    }
+
+    fun requestAuthorization() {
+        if (!viewModel.state.value.authorizing) return
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope(YOUTUBE_READONLY)))
+            .build()
+        authorization.authorize(request)
+            .addOnSuccessListener { result ->
+                if (!viewModel.state.value.authorizing) return@addOnSuccessListener
+                val pending = result.pendingIntent
+                when {
+                    result.hasResolution() && pending != null -> consent.launch(IntentSenderRequest.Builder(pending).build())
+                    result.hasResolution() -> viewModel.authorizationFailed("Google no pudo abrir la pantalla de permisos.")
+                    else -> viewModel.authorize(result.accessToken, result.grantedScopes.orEmpty())
+                }
+            }
+            .addOnFailureListener {
+                viewModel.authorizationFailed("No se pudo conectar con Google. Revisa tu cuenta y Google Play Services.")
+            }
+            .addOnCanceledListener { viewModel.authorizationFailed(null) }
     }
 
     val back = { if (state.title != null) viewModel.showPlaylists() else onBack() }
@@ -74,9 +106,7 @@ internal fun YoutubeLibraryScreen(viewModel: YoutubeLibraryViewModel, onBack: ()
             actions = {
                 if (state.connected && state.title == null) {
                     TextButton(onClick = {
-                        viewModel.disconnect()?.let { token ->
-                            authorization.clearToken(ClearTokenRequest.builder().setToken(token).build())
-                        }
+                        viewModel.disconnect()?.let { clearToken(it) }
                     }) { Text("Desconectar") }
                 }
             },
@@ -90,34 +120,15 @@ internal fun YoutubeLibraryScreen(viewModel: YoutubeLibraryViewModel, onBack: ()
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 TextButton(enabled = !state.authorizing, onClick = {
                     if (!viewModel.beginAuthorization()) return@TextButton
-                    val request = AuthorizationRequest.builder()
-                        .setRequestedScopes(listOf(Scope(YOUTUBE_READONLY)))
-                        .build()
-                    authorization.authorize(request)
-                        .addOnSuccessListener { result ->
-                            val pending = result.pendingIntent
-                            if (result.hasResolution() && pending != null) {
-                                consent.launch(IntentSenderRequest.Builder(pending).build())
-                            } else {
-                                viewModel.authorize(result.accessToken)
-                            }
-                        }
-                        .addOnFailureListener {
-                            viewModel.authorizationFailed("No se pudo conectar con Google. Revisa tu cuenta y Google Play Services.")
-                        }
-                        .addOnCanceledListener { viewModel.authorizationFailed(null) }
+                    val rejected = viewModel.takeRejectedToken()
+                    if (rejected == null) requestAuthorization()
+                    else clearToken(rejected).addOnCompleteListener { requestAuthorization() }
                 }) { Text(if (state.authorizing) "Conectando…" else "Conectar cuenta de Google") }
             }
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(state.entries, key = { it.id }) { entry ->
-                    val open = {
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(entry.youtubeMusicUrl)))
-                        } catch (_: ActivityNotFoundException) {
-                            Toast.makeText(context, "No hay una aplicación para abrir este enlace.", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    val open = { openLink(entry.youtubeMusicUrl) }
                     Row(
                         modifier = Modifier.fillMaxWidth()
                             .clickable { if (entry.playlist) viewModel.showTracks(entry) else open() }
@@ -134,7 +145,7 @@ internal fun YoutubeLibraryScreen(viewModel: YoutubeLibraryViewModel, onBack: ()
                         }
                         if (entry.playlist) {
                             IconButton(onClick = open) {
-                                Icon(Icons.Outlined.OpenInNew, "Abrir ${entry.title} en YouTube Music")
+                                Icon(Icons.AutoMirrored.Outlined.OpenInNew, "Abrir ${entry.title} en YouTube Music")
                             }
                         }
                     }
@@ -145,6 +156,9 @@ internal fun YoutubeLibraryScreen(viewModel: YoutubeLibraryViewModel, onBack: ()
                             state.loading -> CircularProgressIndicator()
                             state.error != null -> {
                                 Text(state.error.orEmpty(), color = MaterialTheme.colorScheme.error)
+                                state.configurationUrl?.let { url ->
+                                    TextButton(onClick = { openLink(url) }) { Text("Abrir Google Cloud") }
+                                }
                                 TextButton(onClick = viewModel::retry) { Text("Reintentar") }
                             }
                             state.more -> TextButton(onClick = viewModel::loadMore) { Text("Ver más") }
@@ -156,5 +170,3 @@ internal fun YoutubeLibraryScreen(viewModel: YoutubeLibraryViewModel, onBack: ()
         }
     }
 }
-
-private const val YOUTUBE_READONLY = "https://www.googleapis.com/auth/youtube.readonly"

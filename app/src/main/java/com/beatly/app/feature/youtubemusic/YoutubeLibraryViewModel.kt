@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.beatly.app.core.data.youtube.YoutubeLibraryApi
 import com.beatly.app.core.data.youtube.YoutubeLibraryEntry
+import com.beatly.app.core.data.youtube.YoutubeLibraryFailure
+import com.beatly.app.core.data.youtube.hasYoutubeLibraryScope
+import com.beatly.app.core.data.youtube.toYoutubeLibraryFailure
 import com.beatly.app.core.domain.session.SessionManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -21,6 +24,7 @@ internal data class YoutubeLibraryState(
     val entries: List<YoutubeLibraryEntry> = emptyList(),
     val more: Boolean = false,
     val error: String? = null,
+    val configurationUrl: String? = null,
 )
 
 internal class YoutubeLibraryViewModel(
@@ -31,6 +35,7 @@ internal class YoutubeLibraryViewModel(
     val state = mutableState.asStateFlow()
 
     private var accessToken: String? = null
+    private var rejectedToken: String? = null
     private var request: Job? = null
     private var generation = 0
     private var playlist: YoutubeLibraryEntry? = null
@@ -47,10 +52,15 @@ internal class YoutubeLibraryViewModel(
         return true
     }
 
-    fun authorize(token: String?) {
+    fun authorize(token: String?, grantedScopes: Collection<String>) {
         if (!mutableState.value.authorizing || !session.isLoggedIn.value) return
         if (token.isNullOrBlank()) {
             authorizationFailed("Google no concedió acceso a las playlists.")
+            return
+        }
+        if (!hasYoutubeLibraryScope(grantedScopes)) {
+            rejectedToken = token
+            authorizationFailed("Acepta el permiso de lectura de YouTube para consultar tus playlists.")
             return
         }
         accessToken = token
@@ -62,13 +72,16 @@ internal class YoutubeLibraryViewModel(
     }
 
     fun disconnect(): String? {
-        val previous = accessToken
+        val previous = accessToken ?: takeRejectedToken()
         accessToken = null
+        rejectedToken = null
         resetRequests()
         playlist = null
         mutableState.value = YoutubeLibraryState()
         return previous
     }
+
+    fun takeRejectedToken(): String? = rejectedToken.also { rejectedToken = null }
 
     fun showPlaylists() = open(null)
 
@@ -102,7 +115,7 @@ internal class YoutubeLibraryViewModel(
         val token = accessToken ?: return
         val selected = playlist
         val currentGeneration = generation
-        mutableState.update { it.copy(loading = true, error = null) }
+        mutableState.update { it.copy(loading = true, error = null, configurationUrl = null) }
         request = viewModelScope.launch {
             try {
                 val response = if (selected == null) api.playlists("Bearer $token", page)
@@ -118,14 +131,11 @@ internal class YoutubeLibraryViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 if (currentGeneration != generation) return@launch
-                val status = (error as? HttpException)?.code()
-                if (status == 401) disconnect()
+                val failure = (error as? HttpException)?.toYoutubeLibraryFailure()
+                    ?: YoutubeLibraryFailure("No se pudo cargar la biblioteca. Inténtalo de nuevo.")
+                if (failure.requiresReauthorization) rejectedToken = disconnect()
                 mutableState.update {
-                    it.copy(error = when (status) {
-                        401 -> "La conexión caducó. Conecta tu cuenta otra vez."
-                        403 -> "YouTube no autorizó el acceso. Comprueba la cuenta y la configuración de Mellow."
-                        else -> "No se pudo cargar la biblioteca. Inténtalo de nuevo."
-                    })
+                    it.copy(error = failure.message, configurationUrl = failure.configurationUrl)
                 }
             } finally {
                 if (currentGeneration == generation) mutableState.update { it.copy(loading = false) }
