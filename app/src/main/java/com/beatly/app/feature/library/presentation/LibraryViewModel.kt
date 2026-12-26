@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.beatly.app.core.data.download.DownloadManager
 import com.beatly.app.core.data.preferences.UserPreferences
+import com.beatly.app.core.data.repository.PlaylistArchive
 import com.beatly.app.core.data.source.NewPipeSource
 import com.beatly.app.core.data.source.NzikPlaylistCsv
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +74,21 @@ class LibraryViewModel(
             _importState.value = if (result == null) {
                 ImportState(error = "No se pudo abrir el CSV. Usa un archivo de playlists de N-Zik con canciones de YouTube.")
             } else ImportState(playlistId = result)
+        }
+    }
+
+    fun restorePlaylist(uri: Uri) {
+        if (_importState.value.importing) return
+        _importState.value = ImportState(importing = true)
+        viewModelScope.launch {
+            val saved = networkResult {
+                val (name, tracks) = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use(PlaylistArchive::read)
+                } ?: return@networkResult null
+                playlistRepository.importPlaylist(name, tracks)
+            }
+            _importState.value = if (saved == null) ImportState(error = "El archivo no es una copia de playlist de Beatly.")
+            else ImportState(playlistId = saved)
         }
     }
 

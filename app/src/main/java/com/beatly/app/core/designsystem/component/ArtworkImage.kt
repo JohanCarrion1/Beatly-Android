@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.beatly.app.core.designsystem.Dimens
 import com.beatly.app.core.designsystem.OnBackground
@@ -50,6 +51,7 @@ fun ArtworkImage(
     cornerRadius: Dp = Dimens.RadiusSm,
     iconSize: Dp = Dimens.IconMd,
     seed: Any? = null,
+    cacheOnDisk: Boolean = true,
 ) {
     val placeholder = remember(seed, contentDescription) {
         artworkPlaceholderPalette(seed ?: contentDescription ?: url)
@@ -79,13 +81,14 @@ fun ArtworkImage(
                 model = ImageRequest.Builder(LocalContext.current)
                     .data(resolvedUrl)
                     .crossfade(true)
+                    .diskCachePolicy(if (cacheOnDisk) CachePolicy.ENABLED else CachePolicy.DISABLED)
                     .build(),
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
-                onSuccess = { Log.d(TAG, "Portada OK: $resolvedUrl") },
+                onSuccess = { if (cacheOnDisk) Log.d(TAG, "Portada OK: $resolvedUrl") },
                 onError = { state ->
-                    Log.w(TAG, "Portada falló: $resolvedUrl (${state.result.throwable.message})")
+                    if (cacheOnDisk) Log.w(TAG, "Portada falló: $resolvedUrl (${state.result.throwable.message})")
                 },
             )
         }

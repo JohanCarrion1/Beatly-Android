@@ -1,27 +1,35 @@
 package com.beatly.app.feature.library.presentation
 
+import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.beatly.app.core.data.download.DownloadManager
+import com.beatly.app.core.data.repository.PlaylistArchive
 import com.beatly.app.core.domain.model.Playlist
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.PlaylistRepository
+import com.beatly.app.core.domain.util.networkResult
 import com.beatly.app.core.player.PlayerConnection
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaylistDetailViewModel(
     private val playlistRepository: PlaylistRepository,
     private val playerConnection: PlayerConnection,
     private val downloadManager: DownloadManager,
+    private val context: Context,
 ) : ViewModel() {
 
     private val playlistId = MutableStateFlow<Long?>(null)
@@ -44,6 +52,23 @@ class PlaylistDetailViewModel(
 
     val downloads = downloadManager.states
     val activePlaylists = downloadManager.activePlaylists
+    val backupResult = MutableStateFlow<String?>(null)
+
+    fun exportPlaylist(uri: Uri) {
+        val selected = playlist.value ?: return
+        viewModelScope.launch {
+            val result = networkResult {
+                val currentTracks = playlistRepository.observePlaylistTracks(selected.id).first()
+                withContext(Dispatchers.IO) {
+                    val output = context.contentResolver.openOutputStream(uri, "wt") ?: error("Archivo no disponible")
+                    output.use { PlaylistArchive.write(it, selected.name, currentTracks) }
+                }
+            }
+            backupResult.value = if (result == null) "No se pudo guardar la copia" else "Copia de playlist guardada"
+        }
+    }
+
+    fun clearBackupResult() { backupResult.value = null }
 
     fun downloadAll() {
         val id = playlistId.value ?: return

@@ -61,6 +61,8 @@ import com.beatly.app.feature.player.presentation.QueueScreen
 import com.beatly.app.feature.profile.presentation.ProfileViewModel
 import com.beatly.app.feature.search.presentation.SearchScreen
 import com.beatly.app.feature.settings.presentation.SettingsScreen
+import com.beatly.app.feature.youtubemusic.YoutubeLibraryScreen
+import com.beatly.app.feature.youtubemusic.YoutubeLibraryViewModel
 import kotlinx.coroutines.launch
 import org.koin.androidx.compose.koinViewModel
 
@@ -73,10 +75,12 @@ fun MainScreen(modifier: Modifier = Modifier) {
         BeatlyDestinations.PLAYER,
         BeatlyDestinations.QUEUE,
         BeatlyDestinations.SETTINGS,
+        BeatlyDestinations.YOUTUBE_LIBRARY,
     )
     val showPlayerBars = currentRoute !in fullScreenRoutes
 
     val playerViewModel: PlayerViewModel = koinViewModel()
+    val youtubeLibraryViewModel: YoutubeLibraryViewModel = koinViewModel()
     val playerState by playerViewModel.state.collectAsStateWithLifecycle()
     val playerLikedIds by playerViewModel.likedIds.collectAsStateWithLifecycle()
     val playerDownloads by playerViewModel.downloads.collectAsStateWithLifecycle()
@@ -258,10 +262,14 @@ fun MainScreen(modifier: Modifier = Modifier) {
             composable(BeatlyDestinations.LIBRARY) {
                 LibraryScreen(
                     initialTab = libraryTab,
+                    onYoutubeLibraryClick = { navController.navigate(BeatlyDestinations.YOUTUBE_LIBRARY) },
                     onPlaylistClick = { playlistId ->
                         navController.navigate(BeatlyDestinations.playlist(playlistId))
                     },
                 )
+            }
+            composable(BeatlyDestinations.YOUTUBE_LIBRARY) {
+                YoutubeLibraryScreen(youtubeLibraryViewModel, onBack = { navController.popBackStack() })
             }
             composable(
                 route = BeatlyDestinations.PLAYLIST,

@@ -38,9 +38,6 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -101,6 +98,7 @@ private enum class LibraryTab(
 @Composable
 fun LibraryScreen(
     onPlaylistClick: (Long) -> Unit,
+    onYoutubeLibraryClick: () -> Unit,
     initialTab: Int = 0,
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = koinViewModel(),
@@ -114,6 +112,9 @@ fun LibraryScreen(
     val importState by viewModel.importState.collectAsStateWithLifecycle()
     val chooseCsv = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(viewModel::importNzikCsv)
+    }
+    val chooseBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::restorePlaylist)
     }
     val likes by viewModel.likes.collectAsStateWithLifecycle()
     val playlists by viewModel.playlists.collectAsStateWithLifecycle()
@@ -160,6 +161,11 @@ fun LibraryScreen(
                 Icon(Icons.Outlined.Add, "Nueva playlist")
             }
         }
+
+        TextButton(
+            onClick = onYoutubeLibraryClick,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        ) { Text("YouTube Music") }
 
         if (searchOpen) {
             val focus = remember { FocusRequester() }
@@ -284,6 +290,10 @@ fun LibraryScreen(
                     ) {
                         Text("Elegir CSV de N-Zik")
                     }
+                    TextButton(
+                        onClick = { chooseBackup.launch(arrayOf("application/json", "application/octet-stream")) },
+                        enabled = !importState.importing,
+                    ) { Text("Restaurar copia de Beatly") }
                 }
             },
             confirmButton = {

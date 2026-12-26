@@ -58,13 +58,15 @@ object SearchRanker {
             Known(tokens(TrackMatcher.canonicalTitle(c.title)).toSet(), tokens(c.artist).toSet())
         }
         return tracks.filter { t ->
-            if (t.source == TrackSource.DEEZER) return@filter true
+            if (t.source != TrackSource.INVIDIOUS || TrackNoise.isSecondary(t) || TrackNoise.isJunk(t)) return@filter true
             val words = (tokens(TrackMatcher.canonicalTitle(t.title)) + tokens(t.artist))
                 .filter { it !in UPLOAD_NOISE }.toSet()
             if (words.isEmpty()) return@filter true
             known.none { c ->
                 val all = c.title + c.artist
-                words.containsAll(c.title) && (words - all).all { extra ->
+                val credits = words - c.title
+                val knownCredit = credits.any { word -> c.artist.any { it == word || (it.length >= 4 && word.startsWith(it)) } }
+                knownCredit && words.containsAll(c.title) && (words - all).all { extra ->
                     // "Moratlandia" is the channel of "Morat".
                     c.artist.any { it.length >= 4 && extra.startsWith(it) }
                 }

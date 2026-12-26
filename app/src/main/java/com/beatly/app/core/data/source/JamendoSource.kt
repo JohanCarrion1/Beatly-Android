@@ -35,7 +35,8 @@ class JamendoSource(
     }
 
     private fun JamendoTrackDto.toTrack(): Track? {
-        val url = (audio ?: audiodownload)?.takeIf { it.isNotBlank() } ?: return null
+        val url = audiodownload?.takeIf { audioDownloadAllowed == true && it.startsWith("https://") }
+            ?: return null
         val identifier = id?.takeIf { it.isNotBlank() } ?: url.hashCode().toString()
         return Track(
             id = "jamendo:$identifier",

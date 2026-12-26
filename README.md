@@ -13,6 +13,8 @@ Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir músi
 - **Reproductor (Media3/ExoPlayer)**: servicio en primer plano, notificación de medios, mini-reproductor, pantalla completa, aleatorio, repetición y cola de reproducción visible (saltar/eliminar pistas).
 - **Persistencia de reproducción**: aleatorio, repetición y última cola se restauran al abrir la app (reanuda en pausa).
 - **Biblioteca**: pestañas de Me gusta, Playlists (crear/eliminar, detalle con añadir/quitar pistas) y Descargados.
+- **YouTube Music**: desde Biblioteca, autoriza el acceso de solo lectura a las playlists disponibles para tu cuenta de YouTube y ábrelas en el servicio oficial.
+- **Copias de playlists**: guarda una playlist como JSON desde su pantalla de detalle. Restáurala como una lista nueva desde **Biblioteca → Playlists → Importar playlist**. El archivo guarda los datos de las canciones y omite el audio, las credenciales y los enlaces de reproducción temporales.
 - **Descargas**: a almacenamiento privado interno o externo; reproducción offline mediante `localUri`; progreso, cancelación y borrado.
 - **Ajustes**: cuenta (cerrar sesión), almacenamiento (borrar descargas) y "Acerca de".
 
@@ -47,6 +49,8 @@ Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir músi
 ```
 ./gradlew :app:assembleDebug
 ```
+
+La conexión de YouTube requiere habilitar **YouTube Data API v3** en el proyecto de Google Cloud que registra el cliente OAuth de Android de Beatly. Registra `com.beatly.app` con la huella SHA-1 del certificado con que firmas el APK y habilita el alcance `https://www.googleapis.com/auth/youtube.readonly` en la pantalla de consentimiento. Si el proyecto está en pruebas, añade a sus usuarios de prueba. La API permite consultar las playlists que pone a disposición para la cuenta.
 
 Release local minificado y sin firma por defecto:
 

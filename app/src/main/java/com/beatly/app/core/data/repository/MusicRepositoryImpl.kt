@@ -167,7 +167,19 @@ class MusicRepositoryImpl(
             }
         }
         val query = track.artist + " " + TrackMatcher.canonicalTitle(track.title)
+        val enabled = networkResult { enabledSourcesProvider() }.orEmpty()
         val search = buildList<suspend () -> Track?> {
+            sources.firstOrNull { it.source == TrackSource.JAMENDO && it.source in enabled }?.let { source ->
+                add {
+                    source.search(query.trim(), 1).firstOrNull { candidate ->
+                        val expected = track.durationSeconds
+                        val actual = candidate.durationSeconds
+                        TrackMatcher.dedupeKey(track.title, track.artist) == TrackMatcher.dedupeKey(candidate.title, candidate.artist) &&
+                            expected != null && actual != null && expected > 0 && actual > 0 &&
+                            kotlin.math.abs(expected - actual) <= 8 && verify(candidate)
+                    }
+                }
+            }
             newPipe?.let { source ->
                 add { source.resolveFullAudio(track, preferLowBitrate = preferLowBitrate, accept = verify) }
             }

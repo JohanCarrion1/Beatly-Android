@@ -1,5 +1,8 @@
 package com.beatly.app.feature.library.presentation
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.OutlinedButton
@@ -15,10 +18,12 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.beatly.app.core.designsystem.OnSurfaceVariant
 import com.beatly.app.core.designsystem.component.BeatlyTopBar
@@ -42,6 +47,16 @@ fun PlaylistDetailScreen(
     val activePlaylists by viewModel.activePlaylists.collectAsStateWithLifecycle()
     val downloaded = tracks.count { downloads[it.id] is TrackDownloadUi.Downloaded }
     val isDownloading = playlistId in activePlaylists
+    val result by viewModel.backupResult.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val savePlaylist = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        uri?.let(viewModel::exportPlaylist)
+    }
+
+    LaunchedEffect(result) {
+        result?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        viewModel.clearBackupResult()
+    }
 
     LaunchedEffect(playlistId) {
         viewModel.start(playlistId)
@@ -52,6 +67,11 @@ fun PlaylistDetailScreen(
             title = "",
             navigationIcon = Icons.AutoMirrored.Filled.ArrowBack,
             onNavigationClick = onBack,
+            actions = {
+                TextButton(enabled = playlist != null, onClick = { savePlaylist.launch("playlist-beatly.json") }) {
+                    Text("Guardar copia")
+                }
+            },
         )
 
         if (tracks.isEmpty()) {

@@ -41,7 +41,13 @@ class AlbumViewModel(
                 it.copy(
                     isLoading = false,
                     album = album,
-                    tracks = tracks,
+                    tracks = tracks.map { track ->
+                        track.copy(
+                            artworkUrl = track.artworkUrl?.takeIf { it.isNotBlank() } ?: album?.coverUrl,
+                            album = track.album?.takeIf { it.isNotBlank() } ?: album?.title,
+                            albumId = track.albumId ?: albumId,
+                        )
+                    },
                     error = if (album == null) "No se pudo cargar el álbum" else null,
                 )
             }

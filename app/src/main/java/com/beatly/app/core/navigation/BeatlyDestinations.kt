@@ -5,6 +5,7 @@ object BeatlyDestinations {
     const val HOME = "home"
     const val SEARCH = "search"
     const val LIBRARY = "library"
+    const val YOUTUBE_LIBRARY = "youtube-library"
     const val PLAYER = "player"
     const val QUEUE = "queue"
     const val SETTINGS = "settings"

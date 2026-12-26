@@ -17,6 +17,7 @@ import com.beatly.app.core.domain.repository.LikeRepository
 import com.beatly.app.core.domain.repository.MusicRepository
 import com.beatly.app.core.domain.repository.PlaylistRepository
 import com.beatly.app.core.domain.util.ArtistFilter
+import com.beatly.app.core.domain.util.CatalogArtwork
 import com.beatly.app.core.domain.util.SearchRanker
 import com.beatly.app.core.domain.util.TrackMatcher
 import com.beatly.app.core.domain.util.YouTubeLink
@@ -234,7 +235,7 @@ class SearchViewModel(
                             tracks = if (onlyArtist) byName else merged,
                             artists = SearchRanker.relevant(query, foundArtists, Artist::name),
                             albums = SearchRanker.relevant(query, foundAlbums) { "${it.title} ${it.artistName.orEmpty()}" },
-                            playlists = foundPlaylists,
+                            playlists = SearchRanker.relevant(query, foundPlaylists, CatalogPlaylist::title),
                             page = 1,
                             endReached = onlyArtist || results.isEmpty(),
                         )
@@ -245,6 +246,7 @@ class SearchViewModel(
             throw cancelled
         } catch (error: Exception) {
             _uiState.update {
+                if (it.query != query) return@update it
                 it.copy(
                     isLoading = false,
                     isLoadingMore = false,
@@ -313,7 +315,7 @@ class SearchViewModel(
     }
 
     private fun rankSongs(query: String, tracks: List<Track>): List<Track> =
-        SearchRanker.dropShadowedUploads(SearchRanker.rank(query, tracks)).distinctSongs()
+        SearchRanker.dropShadowedUploads(SearchRanker.rank(query, CatalogArtwork.enrich(tracks))).distinctSongs()
 
     /** The same song coming from two sources counts once; list keys must also stay unique. */
     private fun List<Track>.distinctSongs(): List<Track> =

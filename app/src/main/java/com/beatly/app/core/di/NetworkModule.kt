@@ -2,6 +2,7 @@ package com.beatly.app.core.di
 import org.koin.android.ext.koin.androidContext
 
 import com.beatly.app.BuildConfig
+import com.beatly.app.core.data.youtube.YoutubeLibraryApi
 import com.beatly.app.core.common.NetworkConstants
 import com.beatly.app.core.data.connectivity.AudioStreamVerifier
 import com.beatly.app.core.data.connectivity.preferSmallerDownloads
@@ -52,6 +53,16 @@ private const val NETWORK_TIMEOUT_SECONDS = 5L
 private const val CALL_TIMEOUT_SECONDS = 8L
 
 val networkModule = module {
+
+    single<YoutubeLibraryApi> {
+        val privateClient = OkHttpClient.Builder()
+            .callTimeout(15L, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        retrofit("https://www.googleapis.com/youtube/v3/", privateClient, get())
+            .create(YoutubeLibraryApi::class.java)
+    }
 
     single {
         Json {
@@ -177,15 +188,13 @@ val networkModule = module {
         val prefs = get<UserPreferences>()
         val appContext = androidContext()
         val contentResolver = appContext.contentResolver
-        // Solo fuentes de música "real" y con metadatos limpios (Deezer + YouTube + Audius),
-        // como Spotify/YouTube Music: fuentes de nicho (Archive, Jamendo, ccMixter, Pixabay,
-        // Uppbeat, Bandcamp) metían resultados ajenos al artista buscado.
         val sources = listOf<SearchSource>(
             get<NewPipeSource>(),
             get(named("audiusSource")),
             get(named("pipedSource")),
             get(named("invidiousSource")),
             get(named("deezerSource")),
+            get(named("jamendoSource")),
         )
         MusicRepositoryImpl(
             verifier = get<AudioStreamVerifier>(),
