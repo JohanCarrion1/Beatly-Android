@@ -4,9 +4,11 @@ import android.graphics.drawable.BitmapDrawable
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -45,8 +47,9 @@ internal data class PlayerColors(val accent: Color, val top: Color, val miniSurf
 internal fun rememberPlayerColors(artworkUrl: String?, dynamic: Boolean): PlayerColors {
     val context = LocalContext.current
     val url = remember(artworkUrl, dynamic) { if (dynamic) artworkUrl.normalizedArtworkUrl() else null }
-    val artwork by produceState<Color?>(null, url, context) {
-        value = if (url == null) {
+    var artwork by remember { mutableStateOf<Color?>(null) }
+    LaunchedEffect(url, context) {
+        artwork = if (url == null) {
             null
         } else {
             val request = ImageRequest.Builder(context)
