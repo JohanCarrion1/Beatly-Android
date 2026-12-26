@@ -53,6 +53,9 @@ import com.beatly.app.feature.catalog.presentation.AlbumScreen
 import com.beatly.app.feature.catalog.presentation.ArtistScreen
 import com.beatly.app.feature.catalog.presentation.CatalogPlaylistScreen
 import com.beatly.app.feature.home.presentation.HomeScreen
+import com.beatly.app.feature.library.presentation.DOWNLOADS_KEY
+import com.beatly.app.feature.library.presentation.FAVORITES_KEY
+import com.beatly.app.feature.library.presentation.HISTORY_KEY
 import com.beatly.app.feature.library.presentation.LibraryScreen
 import com.beatly.app.feature.library.presentation.PlaylistDetailScreen
 import com.beatly.app.feature.player.presentation.MiniPlayer
@@ -86,7 +89,6 @@ fun MainScreen(modifier: Modifier = Modifier) {
     val playerLikedIds by playerViewModel.likedIds.collectAsStateWithLifecycle()
     val playerDownloads by playerViewModel.downloads.collectAsStateWithLifecycle()
     var searchSeed by rememberSaveable { mutableStateOf("") }
-    var libraryTab by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
 
     val profileViewModel: ProfileViewModel = koinViewModel()
     val profileEmail by profileViewModel.email.collectAsStateWithLifecycle()
@@ -171,8 +173,7 @@ fun MainScreen(modifier: Modifier = Modifier) {
                 },
                 onOpenHistory = {
                     scope.launch { drawerState.close() }
-                    libraryTab = 3
-                    navController.navigate(BeatlyDestinations.LIBRARY)
+                    navController.navigate(BeatlyDestinations.library(HISTORY_KEY))
                 },
                 onOpenStats = {
                     scope.launch { drawerState.close() }
@@ -250,8 +251,8 @@ fun MainScreen(modifier: Modifier = Modifier) {
                                 restoreState = true
                             }
                         },
-                        onOpenLikes = { libraryTab = 0; navController.navigate(BeatlyDestinations.LIBRARY) },
-                        onOpenDownloads = { libraryTab = 2; navController.navigate(BeatlyDestinations.LIBRARY) },
+                        onOpenLikes = { navController.navigate(BeatlyDestinations.library(FAVORITES_KEY)) },
+                        onOpenDownloads = { navController.navigate(BeatlyDestinations.library(DOWNLOADS_KEY)) },
                         onPlaylistClick = { navController.navigate(BeatlyDestinations.playlist(it)) },
                         onArtistClick = { navController.navigate(BeatlyDestinations.artist(it)) },
                         onAlbumClick = { navController.navigate(BeatlyDestinations.album(it)) },
@@ -268,9 +269,16 @@ fun MainScreen(modifier: Modifier = Modifier) {
                     onPlaylistClick = { navController.navigate(BeatlyDestinations.catalogPlaylist(it)) },
                 )
             }
-            composable(BeatlyDestinations.LIBRARY) {
+            composable(
+                route = BeatlyDestinations.LIBRARY_ROUTE,
+                arguments = listOf(navArgument(BeatlyDestinations.ARG_LIBRARY_COLLECTION) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }),
+            ) { entry ->
                 LibraryScreen(
-                    initialTab = libraryTab,
+                    initialCollection = entry.arguments?.getString(BeatlyDestinations.ARG_LIBRARY_COLLECTION),
                     onYoutubeLibraryClick = { navController.navigate(BeatlyDestinations.YOUTUBE_LIBRARY) },
                     onPlaylistClick = { playlistId ->
                         navController.navigate(BeatlyDestinations.playlist(playlistId))

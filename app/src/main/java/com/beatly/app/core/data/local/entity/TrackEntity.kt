@@ -14,4 +14,7 @@ data class TrackEntity(
     val durationSeconds: Int?,
     val source: TrackSource,
     val cachedAt: Long,
+    val album: String? = null,
+    val artistId: String? = null,
+    val albumId: String? = null,
 )

@@ -271,13 +271,16 @@ class LibrarySync(
         val source = TrackSource.entries.firstOrNull { it.name == track.source }
             ?: throw SyncException("Una canción usa una fuente desconocida")
         tracks.upsert(
-            TrackEntity(track.id, track.title, track.artist, track.audioUrl, track.artworkUrl, track.durationSeconds, source, clock()),
+            TrackEntity(
+                track.id, track.title, track.artist, track.audioUrl, track.artworkUrl, track.durationSeconds,
+                source, clock(), album = track.album, artistId = track.artistId, albumId = track.albumId,
+            ),
         )
     }
 
     private fun TrackEntity.toCloud() = CloudTrack(
         id, title, artist, audioUrl, artworkUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
-        durationSeconds, source.name,
+        durationSeconds, source.name, album = album, artistId = artistId, albumId = albumId,
     )
 
     // Match existing saved fingerprints so upgrading does not resend or delete previously synced lists.

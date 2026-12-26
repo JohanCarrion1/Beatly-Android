@@ -38,7 +38,7 @@ fun BeatlyBottomBar(
     modifier: Modifier = Modifier,
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
+    val currentRoute = backStackEntry?.destination?.route?.substringBefore('?')
 
     Row(
         modifier = modifier

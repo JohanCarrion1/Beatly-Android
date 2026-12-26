@@ -17,6 +17,9 @@ fun Track.toEntity(cachedAt: Long = System.currentTimeMillis()): TrackEntity = T
     durationSeconds = durationSeconds,
     source = source,
     cachedAt = cachedAt,
+    album = album,
+    artistId = artistId,
+    albumId = albumId,
 )
 
 fun TrackEntity.toDomain(): Track = Track(
@@ -27,6 +30,9 @@ fun TrackEntity.toDomain(): Track = Track(
     source = source,
     artworkUrl = artworkUrl,
     durationSeconds = durationSeconds,
+    album = album,
+    artistId = artistId,
+    albumId = albumId,
     // Older saved catalogue rows did not persist previewOnly.
     previewOnly = source == com.beatly.app.core.domain.model.TrackSource.DEEZER,
 )

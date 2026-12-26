@@ -19,3 +19,18 @@ sealed interface TrackDownloadUi {
 
     data class Failed(val message: String?) : TrackDownloadUi
 }
+
+internal data class FavoritesDownloadProgress(
+    val total: Int,
+    val saved: Int = 0,
+    val alreadySaved: Int = 0,
+    val unavailable: Int = 0,
+    val failed: Int = 0,
+    val running: Boolean = true,
+) {
+    val processed: Int get() = saved + alreadySaved + unavailable + failed
+}
+
+/** Accept only device files and authorized content URIs for favorites batches. */
+internal fun String?.isLocalAudioLocation(): Boolean = this != null &&
+    (startsWith('/') || startsWith("file:/") || startsWith("content://"))

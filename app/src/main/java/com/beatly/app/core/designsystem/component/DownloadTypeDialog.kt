@@ -37,11 +37,13 @@ import com.beatly.app.core.domain.model.DownloadType
 fun DownloadTypeDialog(
     title: String,
     onDismiss: () -> Unit,
+    description: String? = null,
     onSelect: (DownloadType) -> Unit,
 ) {
     BeatlySheet("Descargar", Icons.Filled.Download, onDismiss, accent = Secondary) {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = OnSurfaceVariant) }
             DownloadOption(
                 icon = Icons.Outlined.Lock,
                 label = "Solo en la app",

@@ -15,6 +15,7 @@ import com.beatly.app.core.domain.util.YouTubeLink
 import com.beatly.app.core.domain.util.networkResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.domain.model.Playlist
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.DownloadRepository
@@ -123,6 +124,11 @@ class LibraryViewModel(
     fun unlike(track: Track) {
         viewModelScope.launch { likeRepository.toggleLike(track) }
     }
+
+    internal val favoritesDownloadProgress = downloadManager.favoritesDownloadProgress
+
+    internal fun downloadFavorites(tracks: List<Track>, type: DownloadType) =
+        downloadManager.downloadLocalFavorites(tracks, type)
 
     fun removeDownload(trackId: String) = downloadManager.remove(trackId)
 

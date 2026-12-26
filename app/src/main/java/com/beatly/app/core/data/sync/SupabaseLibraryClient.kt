@@ -27,6 +27,9 @@ data class CloudTrack(
     val artworkUrl: String? = null,
     val durationSeconds: Int? = null,
     val source: String,
+    val album: String? = null,
+    val artistId: String? = null,
+    val albumId: String? = null,
 )
 
 @Serializable

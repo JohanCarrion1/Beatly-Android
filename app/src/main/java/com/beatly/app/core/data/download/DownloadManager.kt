@@ -9,6 +9,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
 import android.widget.Toast
+import com.beatly.app.core.domain.model.Download
 import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.domain.model.Track
 import com.beatly.app.core.domain.repository.DownloadRepository
@@ -54,7 +55,10 @@ class DownloadManager internal constructor(
     private val jobs = ConcurrentHashMap<String, Job>()
     private val batches = ConcurrentHashMap<Long, Job>()
     private val _activePlaylists = MutableStateFlow<Set<Long>>(emptySet())
+
     val activePlaylists = _activePlaylists.asStateFlow()
+    private val _favoritesDownloadProgress = MutableStateFlow<FavoritesDownloadProgress?>(null)
+    internal val favoritesDownloadProgress = _favoritesDownloadProgress.asStateFlow()
     private val notifications = DownloadNotifications(context)
 
     val states: StateFlow<Map<String, TrackDownloadUi>> =
@@ -92,16 +96,60 @@ class DownloadManager internal constructor(
                 _activePlaylists.update { it - playlistId }
             }
         }
+        startBatch(playlistId, batch) { _activePlaylists.update { it + playlistId } }
+    }
+
+    internal fun downloadLocalFavorites(tracks: List<Track>, type: DownloadType) {
+        val unique = tracks.distinctBy(Track::id)
+        val initial = FavoritesDownloadProgress(total = unique.size)
+        val batch = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                var progress = initial
+                for (track in unique) {
+                    val existing = downloadRepository.observeDownload(track.id).first()
+                    progress = when {
+                        existing != null && existing.satisfies(type) -> progress.copy(alreadySaved = progress.alreadySaved + 1)
+                        !listOf(track.localUri, existing?.localUri, existing?.filePath).any { it.isLocalAudioLocation() } ->
+                            progress.copy(unavailable = progress.unavailable + 1)
+                        else -> {
+                            enqueue(track, type, localOnly = true).join()
+                            val current = downloadRepository.observeDownload(track.id).first()
+                            if (current != null && current.satisfies(type)) {
+                                progress.copy(saved = progress.saved + 1)
+                            } else {
+                                progress.copy(failed = progress.failed + 1)
+                            }
+                        }
+                    }
+                    _favoritesDownloadProgress.value = progress
+                }
+            } finally {
+                _favoritesDownloadProgress.update { it?.copy(running = false) }
+            }
+        }
+        startBatch(FAVORITES_BATCH_ID, batch) { _favoritesDownloadProgress.value = initial }
+    }
+
+    private fun Download.satisfies(type: DownloadType): Boolean =
+        type == DownloadType.INTERNAL || this.type == type
+
+    private fun startBatch(playlistId: Long, batch: Job, onStart: () -> Unit) {
         if (batches.putIfAbsent(playlistId, batch) != null) {
             batch.cancel()
             return
         }
-        _activePlaylists.update { it + playlistId }
+        onStart()
         batch.invokeOnCompletion { batches.remove(playlistId, batch) }
         batch.start()
     }
 
-    private fun enqueue(track: Track, type: DownloadType, automatic: Boolean = false): Job {
+    private fun enqueue(
+        track: Track,
+        type: DownloadType,
+        automatic: Boolean = false,
+        localOnly: Boolean = false,
+    ): Job {
+        val notifyPerTrack = !automatic && !localOnly
         val job = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 val previous = downloadRepository.observeDownload(track.id).first()
@@ -110,20 +158,24 @@ class DownloadManager internal constructor(
                     (type == DownloadType.INTERNAL || previous.type == DownloadType.LOCAL)
                 ) return@launch
 
+                if (localOnly && previous != null && previous.satisfies(type)) return@launch
+
                 val progress: (DownloadPhase, Float?) -> Unit = { phase, fraction ->
-                    report(track, phase, fraction, notifyProgress = !automatic)
+                    report(track, phase, fraction, notifyProgress = notifyPerTrack)
                 }
                 progress(DownloadPhase.PREPARING, null)
-                val message = withContext(Dispatchers.IO) { save(track, type, previous, automatic, progress) }
+                val message = withContext(Dispatchers.IO) {
+                    save(track, type, previous, automatic, localOnly, progress)
+                }
                 completedIds.update { it + track.id }
                 active.update { it - track.id }
-                if (!automatic) {
+                if (notifyPerTrack) {
                     notifications.finished(track, message)
                     notify(message)
                 }
             } catch (cancelled: CancellationException) {
                 active.update { it - track.id }
-                if (!automatic) notifications.cancel(track.id)
+                if (notifyPerTrack) notifications.cancel(track.id)
                 throw cancelled
             } catch (error: Exception) {
                 Log.e(TAG, "Fallo al descargar ${track.id}", error)
@@ -132,8 +184,10 @@ class DownloadManager internal constructor(
                     active.update { it - track.id }
                 } else {
                     active.update { it + (track.id to TrackDownloadUi.Failed(message)) }
-                    notifications.finished(track, message)
-                    notify("No se pudo guardar «${track.title}». $message")
+                    if (notifyPerTrack) {
+                        notifications.finished(track, message)
+                        notify("No se pudo guardar «${track.title}». $message")
+                    }
                 }
             }
         }
@@ -186,27 +240,36 @@ class DownloadManager internal constructor(
     private suspend fun save(
         track: Track,
         type: DownloadType,
-        previous: com.beatly.app.core.domain.model.Download?,
+        previous: Download?,
         automatic: Boolean,
+        localOnly: Boolean,
         progress: (DownloadPhase, Float?) -> Unit,
     ): String = coroutineScope {
         val parent = File(context.cacheDir, "beatly-dl").apply { mkdirs() }
         val work = java.nio.file.Files.createTempDirectory(parent.toPath(), "song-").toFile()
         try {
-            val coverLookup = if (type == DownloadType.LOCAL && covers.uriFor(track.id) == null) {
+            val coverLookup = if (!localOnly && type == DownloadType.LOCAL && covers.uriFor(track.id) == null) {
                 async { saveCover(track) }
             } else null
             var audio = File(work, "audio")
             val savedUri = track.localUri?.takeIf(String::isNotBlank)
                 ?: previous?.localUri?.takeIf(String::isNotBlank)
                 ?: previous?.filePath
-            if (!copyExisting(savedUri, audio)) {
+            val copied = if (localOnly) {
+                listOf(previous?.localUri, previous?.filePath, track.localUri).distinct()
+                    .any { it.isLocalAudioLocation() && copyExisting(it, audio) }
+            } else {
+                copyExisting(savedUri, audio)
+            }
+            if (!copied) {
+                if (localOnly) throw IOException("No se pudo abrir el archivo local")
                 val source = track.copy(localUri = null)
                 val transfer: (Float?) -> Unit = { progress(DownloadPhase.TRANSFERRING, it) }
                 if (automatic) audioCache.save(source, audio, onlyCached = true, progress = transfer)
                 else saveAudio(source, audio, transfer)
             }
             val format = formatOf(audio) ?: run {
+                if (localOnly) throw IOException("Formato de audio local no compatible")
                 if (automatic) throw IOException("Formato de audio en caché no compatible")
                 audio = File(work, "audio-alternative")
                 alternativeAudio(track.copy(localUri = null), audio) { progress(DownloadPhase.TRANSFERRING, it) }
@@ -253,7 +316,11 @@ class DownloadManager internal constructor(
                 previous?.filePath?.takeIf { it != path }?.let(::deleteStored)
             }
             if (type == DownloadType.INTERNAL) {
-                scope.launch(Dispatchers.IO) { saveCover(track.copy(localUri = path)) }
+                if (localOnly) {
+                    trackCovers.saveEmbedded(track, File(Uri.parse(path).path.orEmpty()))
+                } else {
+                    scope.launch(Dispatchers.IO) { saveCover(track.copy(localUri = path)) }
+                }
                 return@coroutineScope "«${track.title}» disponible sin conexión en la app"
             }
             if (embeddedCover) "MP3 con portada guardado en Música/Beatly"
@@ -470,6 +537,7 @@ class DownloadManager internal constructor(
 
     private companion object {
         const val TAG = "BeatlyDownload"
+        const val FAVORITES_BATCH_ID = Long.MIN_VALUE
         const val INTERNAL_DIR = "downloads"
         const val LOCAL_DIR = "Beatly"
         const val MUSIC_RELATIVE_PATH = "Music/Beatly"

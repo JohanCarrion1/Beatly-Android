@@ -1,5 +1,6 @@
 package com.beatly.app.core.data.local
 
+import androidx.room.AutoMigration
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
@@ -21,7 +22,8 @@ import com.beatly.app.core.data.local.entity.TrackEntity
         PlaylistTrackEntity::class,
         DownloadEntity::class,
     ],
-    version = 1,
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
     exportSchema = true,
 )
 @TypeConverters(Converters::class)

@@ -1,17 +1,18 @@
 package com.beatly.app.feature.library.presentation
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -19,31 +20,28 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -51,7 +49,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,52 +59,37 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.beatly.app.core.designsystem.component.ArtworkImage
+import com.beatly.app.core.data.download.FavoritesDownloadProgress
+import com.beatly.app.core.data.preferences.RecentTrack
 import com.beatly.app.core.designsystem.component.CreatePlaylistDialog
+import com.beatly.app.core.designsystem.component.DownloadTypeDialog
 import com.beatly.app.core.designsystem.component.EmptyState
 import com.beatly.app.core.designsystem.component.TrackListItem
-import com.beatly.app.core.domain.model.Playlist
+import com.beatly.app.core.domain.model.DownloadType
 import com.beatly.app.core.domain.model.Track
-import java.text.Normalizer
 import org.koin.androidx.compose.koinViewModel
 
-private enum class LibraryTab(
-    val label: String,
-    val title: String,
-    val icon: ImageVector,
-    val emptyTitle: String,
-    val emptySubtitle: String,
-) {
-    LIKES("Me gusta", "Tus favoritas", Icons.Outlined.FavoriteBorder,
-        "Aún no hay favoritos", "Marca una canción con el corazón para guardarla aquí."),
-    PLAYLISTS("Playlists", "Tus playlists", Icons.AutoMirrored.Outlined.PlaylistPlay,
-        "Aún no hay playlists", "Usa el botón + para crear una playlist."),
-    DOWNLOADS("Descargas", "Música sin conexión", Icons.Outlined.Download,
-        "Sin descargas", "Descarga una canción para escucharla sin internet."),
-    HISTORY("Historial", "Escuchas recientes", Icons.Outlined.History,
-        "Aún no hay escuchas", "Las canciones que escuches aparecerán aquí."),
-}
-
 @Composable
-fun LibraryScreen(
+internal fun LibraryScreen(
     onPlaylistClick: (Long) -> Unit,
     onYoutubeLibraryClick: () -> Unit,
-    initialTab: Int = 0,
+    initialCollection: String? = null,
     modifier: Modifier = Modifier,
     viewModel: LibraryViewModel = koinViewModel(),
 ) {
-    val tabs = LibraryTab.entries
-    var selectedTab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab.coerceIn(tabs.indices)) }
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
+    var openedKey by rememberSaveable(initialCollection) { mutableStateOf(initialCollection) }
+    var filter by rememberSaveable { mutableStateOf(LibraryFilter.ALL) }
+    var order by rememberSaveable { mutableStateOf(LibraryOrder.RECENT) }
+    var grid by rememberSaveable { mutableStateOf(false) }
+    var searchOpen by rememberSaveable(openedKey) { mutableStateOf(false) }
+    var query by rememberSaveable(openedKey) { mutableStateOf("") }
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     var importOpen by rememberSaveable { mutableStateOf(false) }
     val importState by viewModel.importState.collectAsStateWithLifecycle()
@@ -122,132 +104,113 @@ fun LibraryScreen(
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val history by viewModel.listeningHistory.collectAsStateWithLifecycle()
     val localCovers = remember(downloads) {
-        downloads.mapNotNull { track ->
-            track.artworkUrl?.let { track.id to it }
-        }.toMap()
+        downloads.mapNotNull { track -> track.artworkUrl?.let { track.id to it } }.toMap()
     }
-    val tab = tabs[selectedTab]
-    val counts = listOf(likes.size, playlists.size, downloads.size, history.size)
-    val search = remember(query) { query.trim().searchText() }
+    val favorites = remember(likes) { LibraryCollection(FAVORITES_KEY, "Tus favoritas", LibraryKind.FAVORITES, likes) }
+    val saved = remember(playlists, likes, downloads, history) { savedCollections(playlists, likes, downloads, history) }
+    val opened = when (openedKey) {
+        null -> null
+        FAVORITES_KEY -> favorites
+        DOWNLOADS_KEY -> LibraryCollection(DOWNLOADS_KEY, "Música sin conexión", LibraryKind.DOWNLOADS, downloads)
+        HISTORY_KEY -> LibraryCollection(HISTORY_KEY, "Escuchas recientes", LibraryKind.HISTORY)
+        else -> saved.firstOrNull { it.key == openedKey }
+    }
+    val search = remember(query) { query.searchText() }
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
 
-    Column(
-        modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars),
-    ) {
+    fun resetBrowserScroll() {
+        listState.requestScrollToItem(0)
+        gridState.requestScrollToItem(0)
+    }
+    fun updateQuery(value: String) {
+        query = value
+        if (openedKey == null) resetBrowserScroll()
+    }
+    fun closeSearch() {
+        searchOpen = false
+        updateQuery("")
+    }
+
+    BackHandler(enabled = searchOpen || openedKey != null) {
+        if (searchOpen) closeSearch() else openedKey = null
+    }
+
+    Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(
+                start = if (openedKey == null) 20.dp else 6.dp, end = 12.dp, top = 9.dp, bottom = 6.dp,
+            ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (openedKey != null) {
+                IconButton(onClick = { openedKey = null }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver a la biblioteca") }
+            }
             Text(
-                text = "Biblioteca",
+                text = if (openedKey == null) "Biblioteca" else opened?.title ?: "Colección",
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.headlineLarge,
+                style = if (openedKey == null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            IconButton(onClick = {
-                searchOpen = !searchOpen
-                if (!searchOpen) query = ""
-            }) {
+            IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
                 Icon(
                     if (searchOpen) Icons.Outlined.Close else Icons.Outlined.Search,
-                    if (searchOpen) "Cerrar búsqueda" else "Buscar en la biblioteca",
+                    if (searchOpen) "Cerrar búsqueda" else "Buscar",
                 )
             }
-            if (tab == LibraryTab.PLAYLISTS) {
-                IconButton(onClick = { importOpen = true }) {
-                    Icon(Icons.Outlined.Link, "Importar playlist")
-                }
-            }
-            FilledTonalIconButton(onClick = { showCreateDialog = true }) {
-                Icon(Icons.Outlined.Add, "Nueva playlist")
+            if (openedKey == null) {
+                IconButton(onClick = { importOpen = true }) { Icon(Icons.Outlined.Link, "Importar playlist") }
+                FilledTonalIconButton(onClick = { showCreateDialog = true }) { Icon(Icons.Outlined.Add, "Nueva playlist") }
             }
         }
-
-        TextButton(
-            onClick = onYoutubeLibraryClick,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        ) { Text("YouTube Music") }
 
         if (searchOpen) {
             val focus = remember { FocusRequester() }
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 12.dp)
-                    .focusRequester(focus),
-                label = { Text("Buscar en ${tab.label.lowercase()}") },
+                onValueChange = ::updateQuery,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).focusRequester(focus),
+                label = { Text(if (openedKey == null) "Buscar colecciones" else "Buscar canciones") },
                 shape = RoundedCornerShape(16.dp),
                 singleLine = true,
             )
             LaunchedEffect(focus) { focus.requestFocus() }
         }
 
-        LibrarySections(selectedTab, counts) { selectedTab = it }
-        key(tab) {
-            when (tab) {
-                LibraryTab.LIKES, LibraryTab.DOWNLOADS -> {
-                    val tracks = if (tab == LibraryTab.LIKES) likes else downloads
-                    val visibleTracks = remember(tracks, search, localCovers) {
-                        tracks.filter { it.matches(search) }.map { it.withLibraryCover(localCovers) }
-                    }
-                    if (visibleTracks.isEmpty()) {
-                        LibraryEmpty(tab, search)
-                    } else {
-                        LibraryTracks(
-                            tab = tab,
-                            tracks = visibleTracks,
-                            searching = search.isNotEmpty(),
-                            onPlay = viewModel::play,
-                            onRemoveDownload = viewModel::removeDownload,
-                        )
-                    }
-                }
-
-                LibraryTab.PLAYLISTS -> {
-                    val visiblePlaylists = remember(playlists, search) {
-                        playlists.filter { search.isEmpty() || it.name.searchText().contains(search) }
-                    }
-                    if (visiblePlaylists.isEmpty()) {
-                        LibraryEmpty(tab, search)
-                    } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(140.dp),
-                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(visiblePlaylists, key = { it.id }) { playlist ->
-                                val trackFlow = remember(viewModel, playlist.id) { viewModel.observePlaylistTracks(playlist.id) }
-                                val tracks by trackFlow.collectAsStateWithLifecycle(initialValue = null)
-                                PlaylistCard(
-                                    playlist = playlist,
-                                    tracks = tracks,
-                                    localCovers = localCovers,
-                                    onOpen = { onPlaylistClick(playlist.id) },
-                                    onDelete = { viewModel.deletePlaylist(playlist.id) },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                LibraryTab.HISTORY -> {
-                    val visibleHistory = remember(history, search, localCovers) {
-                        history.filter { it.toTrack().matches(search) }.map { entry ->
-                            localCovers[entry.id]?.let { entry.copy(artworkUrl = it) } ?: entry
-                        }
-                    }
-                    if (visibleHistory.isEmpty()) {
-                        LibraryEmpty(tab, search)
-                    } else {
-                        ListeningHistory(
-                            history = visibleHistory,
-                            onPlay = viewModel::play,
-                            onClear = viewModel::clearListeningHistory,
-                        )
-                    }
-                }
+        if (openedKey == null) {
+            if (!searchOpen) LibraryYoutubeLink(onYoutubeLibraryClick)
+            LibraryControls(
+                filter, order, grid,
+                onFilter = {
+                    if (filter != it) resetBrowserScroll()
+                    filter = it
+                },
+                onOrder = {
+                    if (order != it) resetBrowserScroll()
+                    order = it
+                },
+                onToggleGrid = { grid = !grid },
+            )
+            val collections = remember(favorites, saved, filter, order, search) {
+                visibleCollections(favorites, saved, filter, order, search)
             }
+            LibraryBrowser(
+                collections, filter, search, downloads.size, history.size, grid, listState, gridState, localCovers,
+                onOpenCollection = { collection ->
+                    val playlistId = collection.playlistId
+                    if (playlistId == null) openedKey = collection.key else onPlaylistClick(playlistId)
+                },
+                onOpenShortcut = { openedKey = it },
+                viewModel = viewModel,
+            )
+        } else if (opened != null) {
+            key(opened.key) {
+                LibraryCollectionDetail(opened, history, search, localCovers, viewModel)
+            }
+        } else {
+            EmptyState(LibraryKind.ALBUM.icon, "Colección vacía", "Las canciones guardadas aparecerán aquí.")
         }
     }
 
@@ -320,79 +283,64 @@ fun LibraryScreen(
 }
 
 @Composable
-private fun LibrarySections(selected: Int, counts: List<Int>, onSelect: (Int) -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(16.dp)
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        LibraryTab.entries.forEachIndexed { index, tab ->
-            val active = selected == index
-            val accent = if (active) colors.primary else colors.onSurfaceVariant
-            Column(
-                modifier = Modifier.weight(1f).clip(shape)
-                    .background(if (active) colors.primary.copy(alpha = 0.14f) else colors.surface)
-                    .border(1.dp, if (active) colors.primary.copy(alpha = 0.48f) else Color.Transparent, shape)
-                    .selectable(selected = active, role = Role.Tab, onClick = { onSelect(index) })
-                    .padding(horizontal = 7.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(tab.icon, null, Modifier.size(16.dp), tint = accent)
-                    Text(
-                        counts[index].toString(),
-                        Modifier.weight(1f).padding(start = 4.dp),
-                        color = accent,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    tab.label,
-                    color = if (active) colors.onSurface else colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
+private fun LibraryCollectionDetail(
+    collection: LibraryCollection,
+    history: List<RecentTrack>,
+    search: String,
+    localCovers: Map<String, String>,
+    viewModel: LibraryViewModel,
+) {
+    if (collection.kind == LibraryKind.HISTORY) {
+        val visibleHistory = remember(history, search, localCovers) {
+            history.filter { it.toTrack().matches(search) }.map { entry ->
+                localCovers[entry.id]?.let { entry.copy(artworkUrl = it) } ?: entry
             }
         }
+        if (visibleHistory.isEmpty() && search.isNotEmpty()) {
+            EmptyState(Icons.Outlined.Search, "Sin coincidencias", "Prueba con otro nombre.")
+        } else {
+            ListeningHistory(visibleHistory, viewModel::play, viewModel::clearListeningHistory)
+        }
+        return
     }
-}
 
-@Composable
-private fun LibraryTracks(
-    tab: LibraryTab,
-    tracks: List<Track>,
-    searching: Boolean,
-    onPlay: (List<Track>, Track) -> Unit,
-    onRemoveDownload: (String) -> Unit,
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp),
-    ) {
+    val tracks = remember(collection.tracks, search, localCovers) {
+        collection.tracks.filter { it.matches(search) }.map { it.withLibraryCover(localCovers) }
+    }
+    if (tracks.isEmpty()) {
+        val message = when (collection.kind) {
+            LibraryKind.FAVORITES -> "Marca una canción con el corazón para guardarla aquí."
+            LibraryKind.DOWNLOADS -> "Guarda una canción en el dispositivo para escucharla sin internet."
+            else -> "Las canciones guardadas aparecerán aquí."
+        }
+        EmptyState(
+            if (search.isEmpty()) collection.kind.icon else Icons.Outlined.Search,
+            if (search.isEmpty()) "Aún no hay canciones" else "Sin coincidencias",
+            if (search.isEmpty()) message else "Prueba con otro nombre.",
+        )
+        return
+    }
+    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 6.dp, bottom = 20.dp)) {
         item(key = "collection") {
-            CollectionCard(
-                tab = tab,
+            CollectionHeader(
+                collection = collection,
                 tracks = tracks,
-                searching = searching,
-                onPlay = { onPlay(tracks, tracks.first()) },
-                onShuffle = { tracks.shuffled().let { onPlay(it, it.first()) } },
+                searching = search.isNotEmpty(),
+                onPlay = { viewModel.play(tracks, tracks.first()) },
+                onShuffle = { tracks.shuffled().let { viewModel.play(it, it.first()) } },
+                downloadAction = if (collection.kind == LibraryKind.FAVORITES) {
+                    { FavoritesDownloadAction(collection.tracks, viewModel) }
+                } else null,
             )
         }
         items(tracks, key = { "track:${it.id}" }) { track ->
             TrackListItem(
                 track = track,
-                onClick = { onPlay(tracks, track) },
-                trailing = if (tab == LibraryTab.DOWNLOADS) {
+                onClick = { viewModel.play(tracks, track) },
+                trailing = if (collection.kind == LibraryKind.DOWNLOADS) {
                     {
-                        IconButton(onClick = { onRemoveDownload(track.id) }) {
-                            Icon(
-                                Icons.Outlined.DeleteOutline,
-                                "Eliminar descarga",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        IconButton(onClick = { viewModel.removeDownload(track.id) }) {
+                            Icon(Icons.Outlined.DeleteOutline, "Eliminar descarga", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 } else null,
@@ -402,38 +350,40 @@ private fun LibraryTracks(
 }
 
 @Composable
-private fun CollectionCard(
-    tab: LibraryTab,
+private fun CollectionHeader(
+    collection: LibraryCollection,
     tracks: List<Track>,
     searching: Boolean,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
+    downloadAction: (@Composable () -> Unit)?,
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    val round = RoundedCornerShape(22.dp)
     val colors = MaterialTheme.colorScheme
-    val covers = remember(tracks) { tracks.libraryArtwork() }
+    val covers = remember(tracks, collection.kind) {
+        val artwork = tracks.asSequence().libraryArtwork()
+        when (collection.kind) {
+            LibraryKind.ALBUM -> artwork.take(1)
+            LibraryKind.ARTIST -> emptyList()
+            else -> artwork
+        }
+    }
     Column(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-            .clip(shape)
-            .background(Brush.horizontalGradient(listOf(lerp(colors.surface, colors.primary, 0.25f), colors.surface)))
-            .border(1.dp, colors.primary.copy(alpha = 0.30f), shape)
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)
+            .clip(round)
+            .background(Brush.horizontalGradient(listOf(lerp(colors.surface, colors.primary, 0.23f), colors.surface)))
             .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CoverMosaic(
-                artwork = covers,
-                icon = tab.icon,
-                modifier = Modifier.size(84.dp),
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            CoverMosaic(covers, collection.kind.icon, Modifier.size(74.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
-                    if (searching) "Resultados" else tab.title,
+                    if (searching) "Resultados" else collection.title,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(songCount(tracks.size), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
             }
@@ -447,129 +397,59 @@ private fun CollectionCard(
                 Icon(Icons.Filled.Shuffle, "Reproducir en orden aleatorio")
             }
         }
+        downloadAction?.invoke()
     }
 }
 
 @Composable
-private fun PlaylistCard(
-    playlist: Playlist,
-    tracks: List<Track>?,
-    localCovers: Map<String, String>,
-    onOpen: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(20.dp)
-    val covers = remember(tracks, localCovers) {
-        tracks.orEmpty().asSequence().map { it.withLibraryCover(localCovers) }.libraryArtwork()
+private fun FavoritesDownloadAction(tracks: List<Track>, viewModel: LibraryViewModel) {
+    var showOptions by rememberSaveable { mutableStateOf(false) }
+    val progress by viewModel.favoritesDownloadProgress.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val storagePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) viewModel.downloadFavorites(tracks, DownloadType.LOCAL)
+        else Toast.makeText(context, "Permite el acceso a Música para exportar MP3.", Toast.LENGTH_LONG).show()
     }
-    var confirmDelete by rememberSaveable { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxWidth().clip(shape).background(colors.surface)
-            .border(1.dp, colors.outlineVariant, shape)
-            .clickable(role = Role.Button, onClick = onOpen)
-            .padding(8.dp),
+    OutlinedButton(
+        onClick = { showOptions = true },
+        enabled = progress?.running != true,
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        CoverMosaic(
-            artwork = covers,
-            icon = Icons.AutoMirrored.Outlined.PlaylistPlay,
-            modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).padding(start = 6.dp, top = 6.dp, bottom = 6.dp)) {
-                Text(
-                    playlist.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (tracks != null) {
-                    Text(
-                        songCount(tracks.size),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
-                    )
-                }
-            }
-            IconButton(onClick = { confirmDelete = true }) {
-                Icon(Icons.Outlined.DeleteOutline, "Eliminar ${playlist.name}", tint = colors.onSurfaceVariant)
-            }
-        }
+        Icon(Icons.Outlined.Download, null, Modifier.size(19.dp))
+        Text("Descargar", Modifier.padding(start = 8.dp))
     }
-    if (confirmDelete) {
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text("¿Eliminar esta playlist?") },
-            text = { Text(playlist.name) },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onDelete()
-                }) { Text("Eliminar") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("Cancelar") }
+    progress?.let { FavoritesDownloadStatus(it) }
+    if (showOptions) {
+        DownloadTypeDialog(
+            title = "Tus favoritas",
+            description = "El lote usa los archivos que ya tienes en este dispositivo y omite las canciones que solo están disponibles por streaming.",
+            onDismiss = { showOptions = false },
+            onSelect = { type ->
+                showOptions = false
+                if (type == DownloadType.LOCAL && Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                } else {
+                    viewModel.downloadFavorites(tracks, type)
+                }
             },
         )
     }
 }
 
 @Composable
-private fun CoverMosaic(artwork: List<String>, icon: ImageVector, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(12.dp)
-    Box(
-        modifier.clip(shape).background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) {
-        when (artwork.size) {
-            0 -> Icon(icon, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
-            1 -> ArtworkImage(artwork.first(), null, Modifier.fillMaxSize(), cornerRadius = 0.dp)
-            2 -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                artwork.forEach { ArtworkImage(it, null, Modifier.weight(1f).fillMaxSize(), cornerRadius = 0.dp) }
-            }
-            3 -> Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                ArtworkImage(artwork.first(), null, Modifier.weight(1f).fillMaxSize(), cornerRadius = 0.dp)
-                Column(Modifier.weight(1f).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    artwork.drop(1).forEach {
-                        ArtworkImage(it, null, Modifier.weight(1f).fillMaxWidth(), cornerRadius = 0.dp)
-                    }
-                }
-            }
-            else -> Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                artwork.chunked(2).forEach { row ->
-                    Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        row.forEach { ArtworkImage(it, null, Modifier.weight(1f).fillMaxSize(), cornerRadius = 0.dp) }
-                    }
-                }
-            }
-        }
+private fun FavoritesDownloadStatus(progress: FavoritesDownloadProgress) {
+    if (progress.running) {
+        LinearProgressIndicator(
+            progress = { progress.processed.toFloat() / progress.total.coerceAtLeast(1) },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
-}
-
-@Composable
-private fun LibraryEmpty(tab: LibraryTab, search: String) {
-    if (search.isEmpty()) {
-        EmptyState(tab.icon, tab.emptyTitle, tab.emptySubtitle)
+    val status = if (progress.running) {
+        "Procesadas ${progress.processed} de ${progress.total}"
     } else {
-        EmptyState(Icons.Outlined.Search, "Sin coincidencias", "Prueba con otro nombre.")
+        "${progress.saved} guardadas · ${progress.alreadySaved} ya disponibles · ${progress.unavailable} sin archivo local · ${progress.failed} errores"
     }
+    Text(status, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
 }
-
-private fun Track.withLibraryCover(localCovers: Map<String, String>): Track =
-    localCovers[id]?.let { if (it == artworkUrl) this else copy(artworkUrl = it) } ?: this
-
-private fun List<Track>.libraryArtwork(): List<String> = asSequence().libraryArtwork()
-
-private fun Sequence<Track>.libraryArtwork(): List<String> =
-    mapNotNull { it.artworkUrl?.takeIf(String::isNotBlank) }.distinct().take(4).toList()
-
-private fun Track.matches(search: String): Boolean = search.isEmpty() ||
-    listOfNotNull(title, artist, album).any { it.searchText().contains(search) }
-
-private val accents = Regex("\\p{M}+")
-
-private fun String.searchText(): String = Normalizer.normalize(this, Normalizer.Form.NFD)
-    .replace(accents, "").lowercase()
-
-private fun songCount(count: Int): String = if (count == 1) "1 canción" else "$count canciones"
