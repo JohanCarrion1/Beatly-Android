@@ -1,37 +1,22 @@
-# Beatly
+# Mellow
 
-Aplicación Android **100% nativa** (sin WebView) para buscar y reproducir música, con reproductor completo, cola, playlists, "Me gusta", biblioteca y descargas para reproducción offline.
+<img src="https://raw.githubusercontent.com/JohanCarrion1/Mellow_11/refs/heads/codex/mellow-1.1.39/app/src/main/res/drawable-nodpi/mellow_logo.webp" width="128" alt="Icono dorado de Mellow">
 
-## Funcionalidades
+Mellow es una aplicación Android nativa para buscar, reproducir y organizar música. Incluye biblioteca, playlists, favoritos y reproducción sin conexión.
 
-- **Bloqueo local** con el PIN, patrón o contraseña de Android. Beatly pide desbloquearse al iniciar un nuevo proceso. Para volver a bloquearlo durante el uso, toca **Bloquear Beatly** en Ajustes.
-- **Inicio (Descubrir)**: recomendaciones con "Reproducir todo".
-- **Búsqueda unificada**: resultados combinados de Pixabay y Uppbeat, sin exponer la fuente, con paginación infinita y debounce.
-- **Reproductor (Media3/ExoPlayer)**: servicio en primer plano, notificación de medios, mini-reproductor, pantalla completa, aleatorio, repetición y cola de reproducción visible (saltar/eliminar pistas).
-- **Persistencia de reproducción**: aleatorio, repetición y última cola se restauran al abrir la app (reanuda en pausa).
-- **Biblioteca**: pestañas de Me gusta, Playlists (crear/eliminar, detalle con añadir/quitar pistas) y Descargados.
-- **Descargas**: a almacenamiento privado interno o externo; reproducción offline mediante `localUri`; progreso, cancelación y borrado.
-- **Ajustes**: bloqueo de la app, almacenamiento (borrar descargas) y "Acerca de".
+## Descargar Mellow 1.1.39
 
-## Stack
+El APK firmado está en **Artifacts** de la compilación exitosa más reciente de la rama de Mellow. Android reconoce la versión 1.1.39 como una actualización de Beatly, con el mismo paquete y certificado. [Compilaciones de Mellow](https://github.com/JohanCarrion1/Mellow_11/actions/workflows/build-apk.yml?query=branch%3Acodex%2Fmellow-1.1.39)
 
-- Kotlin + Jetpack Compose + Material 3
-- Media3 / ExoPlayer
-- Room + DataStore
-- Koin (DI)
-- Retrofit + OkHttp + kotlinx.serialization
-- Coil
-- SplashScreen API
-- MVVM + Clean Architecture por features
+## Funciones
 
-## Tema
+- Búsqueda por canción y artista, con portadas verificadas cuando el catálogo identifica la grabación.
+- Reproductor con cola, mini reproductor, letras, velocidad y temporizador.
+- Biblioteca con favoritos, playlists, historial, copias de playlists y descargas sin conexión.
+- Consulta de playlists de YouTube desde Biblioteca si la integración de Google está configurada.
 
-- Fondo oscuro puro `#121212`
-- Color principal `#1DB954`
+## Diseño y código
 
-## Requisitos
+La interfaz combina un fondo oscuro cálido `#100D0B` con un acento dorado `#ECC16F`. Está construida con Kotlin, Jetpack Compose, Material 3 y Media3.
 
-- JDK 17+
-- Android SDK (platform 35, build-tools 35.0.0)
-- Gradle wrapper incluido
-
+Consulta la configuración, los requisitos y la licencia en la rama de la versión. [Código y README de Mellow 1.1.39](https://github.com/JohanCarrion1/Mellow_11/tree/codex/mellow-1.1.39)
